@@ -1,0 +1,91 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #e6cf9f;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+  display: flex;
+}
+
+/* Le conteneur de jeu prend toute la place restante */
+#game {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Canevas en absolu : il n'influence pas la taille du conteneur */
+#game canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+#panel {
+  width: 280px;
+  flex: none;
+  box-sizing: border-box;
+  padding: 16px;
+  overflow-y: auto;
+  background: #3b2a1a;
+  color: #f3e6cc;
+}
+
+#panel.hidden {
+  display: none;
+}
+
+#panel h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.hint {
+  font-size: 12px;
+  opacity: 0.8;
+  line-height: 1.5;
+}
+
+kbd {
+  padding: 0 4px;
+  border: 1px solid #f3e6cc80;
+  border-radius: 3px;
+  font-family: inherit;
+}
+
+.row {
+  margin-bottom: 12px;
+}
+
+.row label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.row .value {
+  font-variant-numeric: tabular-nums;
+  color: #f0b45c;
+}
+
+.row input[type="range"] {
+  width: 100%;
+  accent-color: #d08a3a;
+}
+
+#panel button {
+  width: 100%;
+  padding: 6px;
+  border: none;
+  border-radius: 4px;
+  background: #d08a3a;
+  color: #2a1c0f;
+  font-weight: 600;
+  cursor: pointer;
+}

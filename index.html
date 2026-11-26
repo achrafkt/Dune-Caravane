@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dune Caravan</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- p5.js par CDN, version figée -->
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.1/lib/p5.min.js"></script>
+</head>
+<body>
+  <!-- Zone de jeu : le canevas p5 y est inséré -->
+  <main id="game"></main>
+
+  <!-- Panneau de réglages (touche H pour masquer) -->
+  <aside id="panel">
+    <h1>Dune Caravan</h1>
+    <p class="hint">Réglages — touche <kbd>H</kbd> pour masquer</p>
+    <div id="sliders"></div>
+    <p class="hint">
+      Clic : appeler les chameaux perdus<br>
+      <kbd>D</kbd> : debug · <kbd>R</kbd> : recommencer
+    </p>
+  </aside>
+
+  <!-- Ordre de chargement : Vehicle d'abord, sketch.js en dernier -->
+  <script src="src/vehicle.js"></script>
+  <script src="src/guide.js"></script>
+  <script src="src/camel.js"></script>
+  <script src="src/camera.js"></script>
+  <script src="src/caravan.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/sketch.js"></script>
+</body>
+</html>
