@@ -57,6 +57,7 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 
 - Souris : cible du guide · Clic (sur le canevas) : cri, appelle les chameaux perdus
 - Molette (sur le canevas) ou `+` / `-` : zoom de la caméra (0,6 à 2,5 ; départ 1,4)
+- `Maj` maintenu : sprint (+30 % de vitesse, le guide n'attend plus la file)
 - `P` / `Échap` : pause · `R` : recommencer le niveau · `M` (pause, fin) : choix du niveau
 - Écran des niveaux : clic, `1`–`5`, ou `←` `→` puis `Entrée`
 - `D` : debug · `H` : masquer le panneau
@@ -68,7 +69,8 @@ Déjà là : carte qui défile, rochers (avoid + collide), piste du guide (path 
 villes A et B, boussole, états du jeu, chrono, score et étoiles, 5 niveaux provisoires.
 En cours : étape B (chameaux plus malins), étape C (niveaux et carte plus complexes).
 À venir (niveaux 6+) : soif et oasis (seek), pillards (wander → pursue → flee),
-tempête de sable (force de vent) ; puis mode démo, sons, passe UI.
+tempête de sable (force de vent) ; puis sons, passe UI. Mode démo : `AutoPilot` (déjà
+utilisé derrière l'écran titre).
 
 ## Tester
 

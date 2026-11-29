@@ -12,7 +12,8 @@
 //   moins de rejoinRadius de la place libre en queue de file.
 // Piste : le guide laisse une piste (Trail). La place du chameau de rang i est
 //   le point de piste à (i + 1) × followDist derrière le guide.
-// Allure : pace() indique au guide de ralentir quand un chameau prend du retard.
+// Allure : pace() indique au guide de ralentir quand un chameau prend du retard ;
+//   guideMaxSpeed() en tire la vitesse du guide (assistance, ratio, sprint).
 // =============================================================================
 
 class Caravan {
@@ -84,6 +85,17 @@ class Caravan {
   pace(params) {
     const t = constrain((this.maxLag - params.waitStart) / (params.waitFull - params.waitStart), 0, 1);
     return lerp(1, params.waitMinFactor, t);
+  }
+
+  // Vitesse max du guide pour cette frame :
+  //   base   = vitesse des chameaux × guideSpeedRatio (réglé par le niveau)
+  //   normal : base × attente, l'attente étant dosée par assistGuide
+  //            (1 : pace() appliqué en entier ; 0 : le guide n'attend jamais)
+  //   sprint : base × sprintBoost, sans aucune attente (risqué pour la file)
+  guideMaxSpeed(params, sprint) {
+    const base = params.camelMaxSpeed * params.guideSpeedRatio;
+    if (sprint) return base * params.sprintBoost;
+    return base * lerp(1, this.pace(params), params.assistGuide);
   }
 
   _checkBreaks(params) {

@@ -348,3 +348,67 @@ Le guide allait trop vite et les chameaux se perdaient sans cesse. Deux causes o
 ### Tester
 Niveau 1, avancer normalement : la file suit sans casser. Faire des demi-tours brusques : le guide
 ralentit (avec `D`, « allure du guide » descend vers 10 %) puis repart quand la file est reformée.
+
+## 2026-11-29 — Tension réglable par niveau, sprint, pilote automatique
+
+### Demande
+Avec l'attente du guide, la file ne cassait plus et le jeu perdait sa tension. On garde le correctif,
+mais il devient réglable par niveau. On ajoute un sprint, et le pilote automatique sert au mode démo.
+
+### Fait
+- `levels.js` : deux champs par niveau.
+  - `assistGuide` : 1.00 / 0.75 / 0.50 / 0.25 / 0.00.
+  - `guideSpeedRatio` : 0.94 / 0.98 / 1.02 / 1.06 / 1.10.
+- `Caravan.guideMaxSpeed(params, sprint)`.
+  - Base : `camelMaxSpeed × guideSpeedRatio`.
+  - Hors sprint : base × `lerp(1, pace(), assistGuide)`.
+  - Sprint : base × `sprintBoost` (1,3), sans attente.
+  - `guideMaxSpeed` disparaît de `DEFAULT_PARAMS` : la vitesse du guide dérive de celle des chameaux.
+- **Sprint** : `Maj` maintenu (`keyIsDown(SHIFT)`) ; pastille « SPRINT » sous le chrono.
+- Sliders : « maxSpeed guide » est remplacé par « Vitesse guide / chameaux » et « Assistance du guide ».
+  Le niveau impose les deux, comme `breakDist` (`Ui.overrides`).
+- Carte de niveau : « Aide du guide : xx % ».
+- **`AutoPilot`** (`autoPilot.js`).
+  - Il choisit seulement la cible du guide ; le guide bouge par ses forces.
+  - Itinéraire : par mur, le passage le plus proche du précédent (avant, milieu, après), puis la porte
+    et la cour de B.
+  - Prudence : il crie toutes les 3 s s'il y a des perdus, et les attend sur place 10 s au plus.
+  - `done` et `stuck` sont exposés.
+- **Démo de l'écran titre** : `Game._updateDemo()` fait jouer `AutoPilot` sur le niveau 1 derrière
+  le panneau titre. Elle recommence à l'arrivée ou en cas de blocage. `goTitle()` la relance si le
+  niveau a changé.
+  - `Game._stepWorld(sprint)` est le pas de simulation commun au jeu et à la démo.
+- Les simulations utilisent désormais la vraie classe `AutoPilot`.
+
+### Réglage de l'attente
+`waitStart` passe de 15 à **40** et `waitFull` de 60 à **85** (`waitMinFactor` reste 0.1). Mesure :
+un chameau qui suit en `arrive` (`slowRadius` 40) se stabilise à environ 37 px de sa place quand le guide
+va à 3.0. Avec un seuil à 15, l'assistance freinait donc en permanence : le guide plafonnait vers 75 %
+en ligne droite, et le pilote se bloquait 1 fois sur 10 au niveau 1. Avec 40/85 : 10 victoires sur 10
+en 23 s, contre 28 à 32 s avant, et le joueur erratique sous assistance complète casse aussi peu
+(0 ou 1 rupture par niveau).
+
+### Mesures (simulation Node headless, réglages de chaque niveau)
+| Profil | Niv. 1 | Niv. 2 | Niv. 3 | Niv. 4 | Niv. 5 |
+|---|---|---|---|---|---|
+| Pilote prudent (crie, attend) | 23 s, 6/6 | 26 s, 8/8 | 26 s, 10/10 | 32 s, 12/12 | 39 s, 14/14 |
+| Pressé (n'attend ni ne crie) | 6/6 | 8/8 | 10/10 | 12/12 | **6/14** |
+| Sprint permanent | dispersée | dispersée | dispersée | dispersée | dispersée |
+| Erratique, 60 s : ruptures | 0 | 3 | 7 | 12 | 14 |
+
+La tension monte avec les niveaux. Un sprint permanent est fatal, il faut le doser.
+Vérifié dans Chrome headless : aucune erreur JS, la démo avance, le niveau 5 impose ses réglages
+(guide à 3.52), et le retour au titre relance la démo du niveau 1.
+
+### Limites
+- La démo n'a pas été regardée image par image : la boucle d'affichage ne tourne pas dans Chrome
+  headless. Elle a été vérifiée par appels directs à `update()`.
+- Le pilote attend les perdus sur place : en démo, une file très étirée peut patienter jusqu'à 10 s.
+
+### Tester
+- Écran titre : la caravane du niveau 1 avance seule derrière le panneau.
+- Niveau 1 : la file suit même en zigzaguant. Niveau 5 : le guide distance sa caravane si on va
+  droit à pleine vitesse.
+- `Maj` maintenu : « SPRINT » s'affiche, le guide accélère et la file s'étire puis casse.
+- Panneau (`H`) : les sliders « Vitesse guide / chameaux » et « Assistance du guide » prennent les
+  valeurs du niveau.

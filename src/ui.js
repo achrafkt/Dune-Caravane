@@ -16,7 +16,8 @@ class Ui {
     { key: 'camelMaxSpeed', label: 'maxSpeed chameaux',     min: 0.5,  max: 8,   step: 0.1 },
     { key: 'camelMaxForce', label: 'maxForce chameaux',     min: 0.01, max: 1,   step: 0.01 },
     { key: 'breakDist',     label: 'Distance de rupture',   min: 50,   max: 300, step: 1 },
-    { key: 'guideMaxSpeed', label: 'maxSpeed guide',        min: 0.5,  max: 8,   step: 0.1 },
+    { key: 'guideSpeedRatio', label: 'Vitesse guide / chameaux', min: 0.6, max: 1.5, step: 0.01 },
+    { key: 'assistGuide',   label: 'Assistance du guide',   min: 0,    max: 1,   step: 0.05 },
   ];
 
   constructor(params, defaults) {

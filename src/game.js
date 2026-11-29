@@ -1,7 +1,8 @@
 // =============================================================================
 // Game — boucle de jeu et machine à états
 // -----------------------------------------------------------------------------
-//   'titre'   → écran titre                (clic / Entrée → 'niveaux')
+//   'titre'   → écran titre, avec la démo   (clic / Entrée → 'niveaux')
+//               derrière : AutoPilot conduit la caravane du niveau 1
 //   'niveaux' → choix du niveau            (clic / 1–5 / Entrée → 'jeu')
 //   'jeu'     → partie en cours            (P / Échap → 'pause' ; fin → 'fin')
 //   'pause'   → simulation figée           (P / Échap → 'jeu' ; R ; M → 'niveaux')
@@ -12,6 +13,8 @@
 //              Seuls les chameaux EN FILE à ce moment comptent.
 //   Score    : chameaux arrivés × 100 + secondes restantes × 5 ; 1 à 3 étoiles.
 //   Défaite  : chrono écoulé, ou plus aucun chameau en file pendant > 10 s.
+// Vitesse du guide : réglée par le niveau (guideSpeedRatio, assistGuide, voir
+// Caravan.guideMaxSpeed). Maj maintenu = sprint (+30 %, sans attendre la file).
 // Le meilleur score (et les étoiles) de chaque niveau est gardé dans
 // localStorage (lecture et écriture protégées : le jeu marche sans).
 //
@@ -48,12 +51,15 @@ class Game {
     this.notice = '';             // message ponctuel (ex. « il faut un chameau »)
     this.noticeFrame = -1000;
     this.result = null;
+    this.sprinting = false;       // Maj maintenu pendant la partie
+    this.autopilot = null;        // pilote de la démo (écran titre)
     this.best = Game.loadBest();
     // Cartes cliquables de l'écran des niveaux (positions calculées au dessin)
     this.cards = Levels.LIST.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
     this.vignette = null;
     this.buildVignette();
-    this.loadLevel(0); // le niveau 1 sert de décor aux menus
+    this.loadLevel(0); // le niveau 1 sert de décor aux menus et de démo
+    this.startDemo();
   }
 
   // ---------------------------------------------------------------------------
@@ -95,8 +101,10 @@ class Game {
     this.levelIndex = i;
     this.selected = i;
     this.level = Levels.get(i);
-    this.ui.overrides = { breakDist: this.level.breakDist };
-    this.ui.setValue('breakDist', this.level.breakDist);
+    // Paramètres imposés par le niveau (sliders mis à jour ; « Valeurs par défaut » y revient)
+    const lv = this.level;
+    this.ui.overrides = { breakDist: lv.breakDist, assistGuide: lv.assistGuide, guideSpeedRatio: lv.guideSpeedRatio };
+    for (const key in this.ui.overrides) this.ui.setValue(key, this.ui.overrides[key]);
     if (this.desert) this.desert.dispose();
     this.desert = new DesertMap(this.level, this.params.followDist);
     this.resetRun();
@@ -118,7 +126,20 @@ class Game {
   startLevel(i) {
     if (i !== this.levelIndex || !this.desert) this.loadLevel(i);
     else this.resetRun();
+    this.autopilot = null;
     this.state = 'jeu';
+  }
+
+  // Démo de l'écran titre : la caravane du niveau 1 conduite par AutoPilot
+  startDemo() {
+    if (this.levelIndex !== 0) this.loadLevel(0);
+    else this.resetRun();
+    this.autopilot = new AutoPilot(this.desert);
+  }
+
+  goTitle() {
+    this.state = 'titre';
+    if (!this.autopilot || this.autopilot.desert !== this.desert) this.startDemo();
   }
 
   finish(win, reason) {
@@ -138,13 +159,39 @@ class Game {
   }
 
   // ---------------------------------------------------------------------------
-  // Simulation (uniquement dans l'état 'jeu')
+  // Simulation ('jeu', et 'titre' pour la démo)
   // ---------------------------------------------------------------------------
 
-  update() {
-    if (this.state !== 'jeu') return;
+  // Un pas de simulation : forces → contrainte des rochers → intégration
+  _stepWorld(sprint) {
     const p = this.params;
     const obstacles = this.desert.obstacles;
+    this.sprinting = sprint;
+    this.guide.maxSpeed = this.caravan.guideMaxSpeed(p, sprint);
+    this.guide.applyBehaviors(obstacles, p);
+    this.guide.collide(obstacles);
+    this.guide.update();
+    this.caravan.update(p, this.desert, obstacles);
+    this.camera.follow(this.guide.pos, this.desert);
+    this.camera.update();
+  }
+
+  // Démo : le pilote choisit la cible ; arrivée à B ou blocage → on recommence
+  _updateDemo() {
+    const ap = this.autopilot;
+    if (ap.update(this.guide, this.caravan, this.params)) this.cry();
+    this.guide.setTarget(ap.target.x, ap.target.y);
+    this._stepWorld(false);
+    if (ap.done || ap.stuck || this.desert.cityB.contains(this.guide.pos)) this.startDemo();
+  }
+
+  update() {
+    if (this.state === 'titre' && this.autopilot) {
+      this._updateDemo();
+      return;
+    }
+    if (this.state !== 'jeu') return;
+    const p = this.params;
     const dt = Math.min(deltaTime, 100) / 1000; // s, borné si l'onglet a été caché
 
     // Entrées : la souris (écran) devient la cible du guide (monde)
@@ -156,15 +203,8 @@ class Game {
       this.guide.setTarget(m.x, m.y);
     }
 
-    // Forces → contrainte des rochers → intégration
-    // Le guide attend sa caravane : il ralentit si un chameau prend du retard
-    this.guide.maxSpeed = p.guideMaxSpeed * this.caravan.pace(p);
-    this.guide.applyBehaviors(obstacles, p);
-    this.guide.collide(obstacles);
-    this.guide.update();
-    this.caravan.update(p, this.desert, obstacles);
-    this.camera.follow(this.guide.pos, this.desert);
-    this.camera.update();
+    // Maj maintenu : sprint
+    this._stepWorld(keyIsDown(SHIFT));
 
     // Chrono et conditions de fin
     this.timeLeft -= dt;
@@ -227,7 +267,7 @@ class Game {
         else if (keyCode === LEFT_ARROW) this.selected = (this.selected + Levels.count - 1) % Levels.count;
         else if (keyCode === RIGHT_ARROW) this.selected = (this.selected + 1) % Levels.count;
         else if (enter) this.startLevel(this.selected);
-        else if (esc) this.state = 'titre';
+        else if (esc) this.goTitle();
         break;
       }
       case 'jeu':
@@ -390,7 +430,8 @@ class Game {
     textSize(14);
     text(`En file : ${inFile} / ${this.level.camels}     Perdus : ${this.caravan.lost.length}`, 20, 44);
     if (this.debug) {
-      const pace = Math.round(100 * this.caravan.pace(this.params));
+      const base = this.params.camelMaxSpeed * this.params.guideSpeedRatio;
+      const pace = Math.round((100 * this.guide.maxSpeed) / base);
       text(`Mode debug (D) · allure du guide ${pace} %`, 20, 62);
     }
 
@@ -406,8 +447,18 @@ class Game {
     textSize(24);
     text(label, width / 2, 30);
 
-    // Alerte : plus aucun chameau en file
+    // Sprint en cours
     let y = 64;
+    if (this.sprinting) {
+      fill(240, 150, 60);
+      rect(width / 2 - 40, 52, 80, 20, 10);
+      fill(59, 42, 26);
+      textSize(12);
+      text('SPRINT', width / 2, 62);
+      y = 86;
+    }
+
+    // Alerte : plus aucun chameau en file
     textSize(15);
     if (inFile === 0 && this.noCamelTime > 0) {
       fill(150, 30, 20);
@@ -429,7 +480,7 @@ class Game {
     textAlign(LEFT, BOTTOM);
     textSize(12);
     fill(59, 42, 26, 190);
-    text('Clic : cri · P : pause · R : recommencer · molette : zoom', 12, height - 10);
+    text('Clic : cri · Maj : sprint · P : pause · R : recommencer · molette : zoom', 12, height - 10);
     pop();
   }
 
@@ -473,7 +524,8 @@ class Game {
     textSize(13);
     text('La souris guide le chef de caravane. Va trop vite et la file casse :\n' +
       'clique pour crier et rappeler les chameaux perdus.\n' +
-      'Seuls les chameaux en file à l\'arrivée comptent.', width / 2, y + 170);
+      'Maj : sprint (plus vite, mais la file ne suit plus).\n' +
+      'Seuls les chameaux en file à l\'arrivée comptent.', width / 2, y + 172);
     fill(240, 180, 92);
     textStyle(BOLD);
     textSize(16);
@@ -525,13 +577,14 @@ class Game {
       textAlign(CENTER, CENTER);
       textSize(12);
       const m = Math.floor(lv.time / 60);
-      text(`${lv.camels} chameaux · ${m}:${String(lv.time % 60).padStart(2, '0')}`, cx, c.y + 104);
-      text(`${lv.walls} murs de rochers`, cx, c.y + 122);
+      text(`${lv.camels} chameaux · ${m}:${String(lv.time % 60).padStart(2, '0')}`, cx, c.y + 100);
+      text(`${lv.walls} murs de rochers`, cx, c.y + 117);
+      text(`Aide du guide : ${Math.round(lv.assistGuide * 100)} %`, cx, c.y + 134);
       const best = this.best[lv.id];
-      this._drawStars(best ? best.stars : 0, cx, c.y + 156, 22);
+      this._drawStars(best ? best.stars : 0, cx, c.y + 162, 22);
       fill(243, 230, 204);
       textSize(12);
-      text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, c.y + 188);
+      text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, c.y + 192);
     }
     fill(243, 230, 204);
     textSize(13);

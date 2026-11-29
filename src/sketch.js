@@ -17,10 +17,15 @@ const DEFAULT_PARAMS = Object.freeze({
   camelMaxSpeed: 3.2,
   camelMaxForce: 0.15,
   breakDist: 170,      // au-delà, le lien avec le leader casse (px) — imposé par le niveau
-  guideMaxSpeed: 3.0,  // < camelMaxSpeed : les chameaux peuvent rattraper leur retard
+  // Vitesse du guide = camelMaxSpeed × guideSpeedRatio (Caravan.guideMaxSpeed).
+  // guideSpeedRatio et assistGuide sont imposés par le niveau (levels.js).
+  guideSpeedRatio: 0.94, // < 1 : les chameaux peuvent rattraper leur retard
+  assistGuide: 1.0,    // 0..1 : dosage de l'attente de la file (1 = attend complètement)
+  sprintBoost: 1.3,    // Maj maintenu : vitesse × 1,3, sans attendre la file
   // Le guide attend sa caravane (Caravan.pace)
-  waitStart: 15,       // retard (px) à partir duquel le guide ralentit
-  waitFull: 60,        // retard (px) auquel il marche au plus lent (bien < breakDist)
+  waitStart: 40,       // retard (px) à partir duquel le guide ralentit (> ~37 px : écart
+                       // naturel d'un chameau qui suit en arrive à pleine vitesse)
+  waitFull: 85,        // retard (px) auquel il marche au plus lent (bien < breakDist)
   waitMinFactor: 0.1,  // fraction de sa vitesse au plus lent (presque arrêté)
   // Non exposés dans le panneau
   sepRadius: 40,       // rayon de séparation entre chameaux (px)
