@@ -22,6 +22,7 @@ class Ui {
   constructor(params, defaults) {
     this.params = params;
     this.defaults = defaults;
+    this.overrides = {};
     this.panel = select('#panel');
     this.container = select('#sliders');
     this.sliders = [];
@@ -50,11 +51,22 @@ class Ui {
     this.sliders.push({ def, slider, refresh });
   }
 
+  // `overrides` : valeurs imposées par le niveau en cours (ex. breakDist),
+  // prioritaires sur les valeurs par défaut quand on clique « Valeurs par défaut »
   resetDefaults() {
     for (const s of this.sliders) {
-      s.slider.value(this.defaults[s.def.key]);
+      const k = s.def.key;
+      s.slider.value(k in this.overrides ? this.overrides[k] : this.defaults[k]);
       s.refresh();
     }
+  }
+
+  // Le jeu impose une valeur (début de niveau) : slider et params mis à jour
+  setValue(key, value) {
+    const s = this.sliders.find((x) => x.def.key === key);
+    if (!s) { this.params[key] = value; return; }
+    s.slider.value(value);
+    s.refresh();
   }
 
   get visible() {

@@ -50,19 +50,25 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 - Code **commenté en français**, interface **en français**.
 - Paramètres réglables regroupés dans `DEFAULT_PARAMS` (`sketch.js`) ; les sliders
   écrivent dans l'objet `params` partagé (`Ui.DEFINITIONS`).
+- Ce qui change d'un niveau à l'autre va dans `Levels.LIST` (`levels.js`), pas dans le code.
+- États du jeu et écrans : `Game` (`game.js`). `sketch.js` ne fait que relayer p5 → `Game`.
 
 ## Contrôles actuels
 
 - Souris : cible du guide · Clic (sur le canevas) : cri, appelle les chameaux perdus
 - Molette (sur le canevas) ou `+` / `-` : zoom de la caméra (0,6 à 2,5 ; départ 1,4)
-- `D` : debug · `H` : masquer le panneau · `R` : recommencer · `N` : nouvelle carte
+- `P` / `Échap` : pause · `R` : recommencer le niveau · `M` (pause, fin) : choix du niveau
+- Écran des niveaux : clic, `1`–`5`, ou `←` `→` puis `Entrée`
+- `D` : debug · `H` : masquer le panneau
 
 ## Vision (feuille de route)
 
 Le joueur est un guide qui mène une caravane de chameaux d'une ville à une autre.
-Déjà là : carte 3200×2200 qui défile, rochers (avoid), piste du guide (path following).
-À venir : soif et oasis (seek), pillards (wander → pursue du dernier chameau → flee),
-tempête de sable (force de vent), ville d'arrivée, score, niveaux, mode démo, sons.
+Déjà là : carte qui défile, rochers (avoid + collide), piste du guide (path following),
+villes A et B, boussole, états du jeu, chrono, score et étoiles, 5 niveaux provisoires.
+En cours : étape B (chameaux plus malins), étape C (niveaux et carte plus complexes).
+À venir (niveaux 6+) : soif et oasis (seek), pillards (wander → pursue → flee),
+tempête de sable (force de vent) ; puis mode démo, sons, passe UI.
 
 ## Tester
 

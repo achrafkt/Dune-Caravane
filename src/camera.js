@@ -87,6 +87,11 @@ class Camera extends Vehicle {
     scale(this.zoom);
   }
 
+  // Monde → écran (boussole, repères du HUD)
+  worldToScreen(wx, wy, out) {
+    return out.set(wx * this.zoom + this.offsetX, wy * this.zoom + this.offsetY);
+  }
+
   // Écran → monde (même transformation que apply(), pour que la souris tombe juste)
   screenToWorld(sx, sy, out) {
     return out.set((sx - this.offsetX) / this.zoom, (sy - this.offsetY) / this.zoom);

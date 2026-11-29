@@ -15,6 +15,9 @@ class Guide extends Vehicle {
     this.target = createVector(x, y); // cible en coordonnées monde
     this.slowRadius = 120;            // zone de freinage de l'arrive
     this.stride = 0;                  // phase de la marche
+    this.stuckFrames = 0;             // frames depuis la dernière mesure de progrès
+    this.stuckFrom = createVector(x, y); // position du guide lors de cette mesure
+    this.unstick = 0;                 // frames de wander restantes pour se décoincer
   }
 
   update() {
@@ -36,6 +39,26 @@ class Guide extends Vehicle {
   applyBehaviors(obstacles, params) {
     this.applyForce(this.arrive(this.target, this.slowRadius));
     this.applyForce(this.avoid(obstacles, params.avoidLookAhead, params.avoidMargin).mult(params.wAvoid));
+
+    // Décoinçage. Toutes les stuckDelay frames (1 s), on mesure le progrès vers
+    // la cible : de combien le guide s'en est rapproché depuis la mesure
+    // précédente. Cible loin et progrès < stuckProgress → il est coincé : soit
+    // immobile, soit (cas le plus courant, mesuré) il fait des allers-retours
+    // le long du fond d'un creux entre rochers. On ajoute alors un peu de wander
+    // pendant unstickFrames frames pour l'en faire glisser.
+    if (++this.stuckFrames >= params.stuckDelay) {
+      const dNow = Math.sqrt(Vehicle.distSq(this.pos, this.target));
+      const dBefore = Math.sqrt(Vehicle.distSq(this.stuckFrom, this.target));
+      if (dNow > params.stuckTargetDist && dBefore - dNow < params.stuckProgress && this.unstick === 0) {
+        this.unstick = params.unstickFrames;
+      }
+      this.stuckFrom.set(this.pos);
+      this.stuckFrames = 0;
+    }
+    if (this.unstick > 0) {
+      this.unstick--;
+      this.applyForce(this.wander().mult(params.wUnstick));
+    }
   }
 
   // Vu de dessus, tourné vers +x (les épaules sont sur l'axe y)
@@ -151,7 +174,16 @@ class Guide extends Vehicle {
     const t = this.target;
     line(t.x - 6, t.y, t.x + 6, t.y);
     line(t.x, t.y - 6, t.x, t.y + 6);
+    // Décoinçage en cours : cercle et cible du wander
+    if (this.unstick > 0) {
+      noStroke();
+      fill(160, 40, 40);
+      textAlign(CENTER, BOTTOM);
+      textSize(11);
+      text('décoinçage', this.pos.x, this.pos.y - this.r - 6);
+    }
     pop();
+    if (this.unstick > 0) this.showWander();
     this.showAvoid();
     this.showVelocity();
   }

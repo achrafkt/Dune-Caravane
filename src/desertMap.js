@@ -1,42 +1,63 @@
 // =============================================================================
-// DesertMap — la carte : rochers (obstacles) et décor peint
+// DesertMap — la carte d'un niveau : villes, rochers (obstacles) et décor peint
 // -----------------------------------------------------------------------------
-// Génération à partir d'une graine, donc la même graine donne la même carte :
-//   • Murs de rochers qui traversent la carte du haut en bas. Chaque mur a un ou
-//     deux passages, décalés d'un mur à l'autre pour obliger à zigzaguer.
+// Génération à partir de la graine du niveau : un niveau est toujours le même.
+//   • Ville A à gauche (porte à l'est) : la caravane part en file devant sa porte.
+//   • Ville B à droite (porte à l'ouest), à une hauteur tirée au hasard : le but.
+//   • Entre les deux, `walls` murs de rochers qui traversent la carte du haut en
+//     bas. Chaque mur a un ou deux passages, décalés d'un mur à l'autre pour
+//     obliger à zigzaguer.
 //   • Massifs isolés (un gros rocher et quelques petits) entre les murs. On garde
 //     des couloirs d'au moins `LANE` px entre eux pour que la caravane passe.
-//   • Zone de départ et abords des passages dégagés.
-// Le décor (sable peint, traînées de vent, gravillons, rochers, plantes) est
-// pré-rendu UNE fois dans un p5.Graphics de la taille du monde. draw() n'en
+//   • Abords des villes, ligne de départ et abords des passages dégagés.
+// Le décor (sable peint, traînées de vent, gravillons, villes, rochers, plantes)
+// est pré-rendu UNE fois dans un p5.Graphics de la taille du monde. draw() n'en
 // copie que la partie visible.
 // =============================================================================
 
 class DesertMap {
-  static WALLS = 4;           // nombre de murs de rochers
   static GAP_MIN = 150;       // largeur des passages (px)
   static GAP_MAX = 200;
-  static CLUSTERS = 55;       // massifs isolés visés
   static LANE = 70;           // couloir minimal entre deux massifs (px)
-  static START_CLEAR = 400;   // rayon dégagé derrière le départ (px)
+  static CITY_MARGIN = 50;    // distance ville ↔ bord du monde (px)
+  static CITY_CLEAR = 160;    // marge dégagée autour des villes (px)
+  static WALL_CLEAR = 350;    // distance mini entre un mur et le départ / la ville B (px)
   static MINI_W = 220;        // largeur de la mini-carte (px écran)
 
-  constructor(w, h, seed) {
-    this.w = w;
-    this.h = h;
-    this.seed = seed;
+  // level : ligne de Levels.LIST ; followDist sert à placer la file au départ
+  constructor(level, followDist) {
+    this.w = level.mapW;
+    this.h = level.mapH;
+    this.seed = level.seed;
+    this.level = level;
     this.obstacles = [];
     this.gaps = [];           // passages : { x, y, w, wall }
-    this.start = createVector(700, h / 2); // départ du guide
     this.bg = null;           // décor pré-rendu (taille du monde)
     this.mini = null;         // décor réduit pour la mini-carte
 
-    randomSeed(seed);
-    noiseSeed(seed);
+    randomSeed(level.seed);
+    noiseSeed(level.seed);
+    const W = this.w;
+    const H = this.h;
+    const M = DesertMap.CITY_MARGIN;
+    this.cityA = new City(M, H / 2 - City.H / 2, 'east', 'Ville A · départ');
+    const by = random(H * 0.3, H * 0.7);
+    this.cityB = new City(W - M - City.W, by - City.H / 2, 'west', 'Ville B · arrivée');
+    // Départ : la file entière tient entre la porte de A et le guide
+    this.start = createVector(this.cityA.gate.x + 80 + (level.camels + 1) * followDist, H / 2);
+
+    this.obstacles.push(...this.cityA.makeObstacles(), ...this.cityB.makeObstacles());
     this._generate();
     this._paint();
     // Le reste du jeu (wander…) retrouve un aléatoire non reproductible
     randomSeed(Math.floor(Math.random() * 1e9));
+  }
+
+  // Libère les grands calques (changement de niveau)
+  dispose() {
+    if (this.bg) this.bg.remove();
+    if (this.mini) this.mini.remove();
+    this.bg = this.mini = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -46,10 +67,13 @@ class DesertMap {
   _generate() {
     const W = this.w;
     const H = this.h;
-    let prevGapY = -1000;
+    const walls = this.level.walls;
+    const x0 = this.start.x + DesertMap.WALL_CLEAR;
+    const x1 = this.cityB.x - DesertMap.WALL_CLEAR;
+    let prevGapY = H / 2; // le premier passage n'est pas en face du départ
 
-    for (let k = 0; k < DesertMap.WALLS; k++) {
-      const baseX = map(k, 0, DesertMap.WALLS - 1, W * 0.33, W * 0.88);
+    for (let k = 0; k < walls; k++) {
+      const baseX = walls === 1 ? (x0 + x1) / 2 : map(k, 0, walls - 1, x0, x1);
       const wallX = (y) => baseX + (noise(k * 10, y * 0.004) - 0.5) * 260;
 
       // Passages du mur, loin des bords et décalés du mur précédent
@@ -86,14 +110,20 @@ class DesertMap {
     }
 
     // Massifs isolés
-    const startX = this.start.x - 270; // centre de la zone où la file attend
-    const startY = this.start.y;
+    const C = DesertMap.CITY_CLEAR;
+    const near = (city, x, y, m) =>
+      x > city.x - m && x < city.x + city.w + m && y > city.y - m && y < city.y + city.h + m;
+    const gb = this.cityB.gate;
     let placed = 0;
-    for (let tries = 0; placed < DesertMap.CLUSTERS && tries < 3000; tries++) {
+    for (let tries = 0; placed < this.level.clusters && tries < 4000; tries++) {
       const x = random(80, W - 80);
       const y = random(80, H - 80);
       const r = random(22, 48);
-      if (sq(x - startX) + sq(y - startY) < sq(DesertMap.START_CLEAR + r)) continue;
+      // Ligne de départ (de la porte de A jusqu'un peu devant le guide)
+      if (x < this.start.x + 250 && Math.abs(y - this.start.y) < 240 + r) continue;
+      if (near(this.cityA, x, y, C + r) || near(this.cityB, x, y, C + r)) continue;
+      // Approche de la porte de B
+      if (sq(x - (gb.x - 220)) + sq(y - gb.y) < sq(280 + r)) continue;
       if (this.gaps.some((g) => sq(x - g.x) + sq(y - g.y) < sq(230 + r))) continue;
       if (!this._isFree(x, y, r, DesertMap.LANE, null)) continue;
       const main = new Obstacle(x, y, r, random() < 0.3);
@@ -210,6 +240,10 @@ class DesertMap {
     }
 
     // Rochers : toutes les ombres d'abord, puis les corps, puis les plantes
+    // Villes (avant les rochers : elles n'en touchent aucun)
+    this.cityA.paint(g);
+    this.cityB.paint(g);
+
     for (const o of this.obstacles) o.paintShadow(g);
     for (const o of this.obstacles) o.paintBody(g);
     for (const o of this.obstacles) o.paintPlant(g);

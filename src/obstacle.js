@@ -9,10 +9,12 @@
 // =============================================================================
 
 class Obstacle {
-  constructor(x, y, r, plant = false) {
+  // hidden : obstacle invisible (ex. remparts d'une ville, dessinés par City)
+  constructor(x, y, r, plant = false, hidden = false) {
     this.pos = createVector(x, y);
     this.r = r;
     this.plant = plant;
+    this.hidden = hidden;
     // Forme : rayon irrégulier par sommet, allongement, orientation, teinte
     this.jag = [];
     // Le galet remplit presque tout le cercle de collision : ce qu'on voit bloque
@@ -42,6 +44,7 @@ class Obstacle {
 
   // Ombre portée gris-violet, vers le bas à gauche (lumière en haut à droite)
   paintShadow(g) {
+    if (this.hidden) return;
     g.noStroke();
     g.fill(105, 78, 100, 75);
     this._blob(g, this.pos.x - this.r * 0.32, this.pos.y + this.r * 0.38, 1.04);
@@ -49,6 +52,7 @@ class Obstacle {
 
   // Corps du rocher : bord sombre, masse orangée, reflet, coups de pinceau
   paintBody(g) {
+    if (this.hidden) return;
     const r = this.r;
     const x = this.pos.x;
     const y = this.pos.y;
@@ -82,7 +86,7 @@ class Obstacle {
 
   // Touffe de feuilles vertes posée sur le rocher
   paintPlant(g) {
-    if (!this.plant) return;
+    if (!this.plant || this.hidden) return;
     const a0 = random(TWO_PI);
     const cx = this.pos.x + Math.cos(a0) * this.r * 0.45;
     const cy = this.pos.y + Math.sin(a0) * this.r * 0.45;

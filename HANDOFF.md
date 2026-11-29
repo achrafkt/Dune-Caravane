@@ -221,3 +221,83 @@ cartes diffèrent de celles du navigateur). 10 graines, guide en pilote automati
 - Le décor est rendu en densité 1 : au zoom 2,5 il devient flou. Le rendre en densité plus haute
   coûterait environ 28 Mo × densité².
 - Zoom vérifié par capture headless (1,4). La molette n'a pas été testée à la main.
+
+## 2026-11-29 — Étape A : objectif et boucle de jeu
+
+### Fait
+- **`City`** (`city.js`) : ville fortifiée vue de dessus, peinte une fois dans le décor.
+  - Remparts ocre crénelés, 4 tours d'angle, porte de 140 px entre deux tours, seuil en terre battue.
+  - Cour avec 4 tentes rayées, puits et palmier.
+  - Collision : remparts, tentes et puits sont des `Obstacle` invisibles (nouveau drapeau `hidden`),
+    donc bloquants pour `avoid` et `collide` comme les rochers.
+  - Ville A à gauche (porte à l'est) ; la file part devant sa porte. Ville B à droite (porte à
+    l'ouest), à une hauteur tirée avec la graine.
+- **`DesertMap`** est construit à partir d'une ligne de niveau. Les murs se placent entre le départ
+  et B (à 350 px au moins de chacun). Les abords des villes, la ligne de départ et l'approche de B
+  sont dégagés. Le premier passage n'est jamais en face du départ. `dispose()` libère les calques.
+- **`Compass`** (`compass.js`) : disque fléché au bord de l'écran, sur la droite centre → porte de B,
+  avec la distance. Il est caché quand la porte est à l'écran.
+  `Camera.worldToScreen()` est ajouté pour ce calcul.
+- **`Game`** (`game.js`) : états `titre → niveaux → jeu ⇄ pause → fin`. Il possède la carte, le guide,
+  la caravane, la caméra, la vignette, le HUD et les écrans. `sketch.js` ne fait plus que relayer p5.
+  - Victoire : le guide entre dans la cour de B avec au moins 1 chameau en file. Sinon, un message
+    l'indique et la partie continue.
+  - Score : chameaux en file × 100, plus les secondes restantes × 5. Étoiles : 3 si tous les chameaux
+    arrivent, 2 si au moins 60 %, 1 sinon.
+  - Défaite : chrono à 0, ou 0 chameau en file pendant plus de 10 s (compte à rebours affiché).
+  - Record par niveau `{score, stars}` dans `localStorage` (clé `duneCaravan.best.v1`),
+    lecture et écriture dans des try/catch.
+  - HUD : niveau, chameaux en file / total et perdus, chrono (clignote en rouge sous 20 s),
+    alertes, mini-carte (anneau pulsant sur B).
+- **`Levels`** (`levels.js`) : 5 niveaux **provisoires**, l'étape C les complétera.
+  Champs : `seed`, `camels`, `time`, `mapW/H`, `walls`, `clusters`, `breakDist`, `unlockStars`.
+  Un champ `hazards` est prévu pour la soif, les pillards et la tempête.
+  Au début d'un niveau, son `breakDist` est imposé au slider (`Ui.setValue`, `Ui.overrides`).
+- **Guide coincé** (`Guide.applyBehaviors`) : toutes les 60 frames, on mesure de combien le guide
+  s'est rapproché de sa cible. Si la cible est à plus de 100 px et qu'il a progressé de moins de 20 px,
+  on ajoute du `wander` (poids 2) pendant 45 frames. En debug, « décoinçage » s'affiche.
+- Touche `N` (nouvelle carte) **retirée** : chaque niveau a sa graine fixe.
+
+### Décisions
+- **Critère du guide coincé** : « peu de progrès vers la cible » et non « vitesse presque nulle »
+  comme dans la demande. Dans un creux, la simulation montre que le guide fait des allers-retours
+  le long du fond à environ 1 px/frame : le critère de vitesse ne se déclenchait jamais.
+  Le nouveau critère couvre aussi le guide immobile.
+- La victoire exige au moins un chameau en file : sinon, entrer seul dans B finirait le niveau à 0.
+- Le chrono utilise `deltaTime`, plafonné à 100 ms par frame, pour qu'un onglet masqué ne vide pas le chrono.
+- Les écrans sont dessinés sur le canevas, sans DOM : le style viendra dans la passe UI.
+
+### Paramètres ajoutés (`DEFAULT_PARAMS`)
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `stuckProgress` | 20 | progrès minimal vers la cible par période (px) |
+| `stuckTargetDist` | 100 | distance à la cible en dessous de laquelle on ne teste pas (px) |
+| `stuckDelay` | 60 | période de mesure (frames) |
+| `unstickFrames` | 45 | durée du wander de décoinçage (frames) |
+| `wUnstick` | 2.0 | poids de ce wander |
+| `Game.CAMEL_POINTS` / `TIME_POINTS` / `NO_CAMEL_LIMIT` | 100 / 5 / 10 s | score et défaite |
+
+### Mesures (simulation Node headless, bruit de Perlin remplacé)
+- Le pilote automatique gagne les 5 niveaux (guide à 3.0) avec tous les chameaux, sans pénétrer
+  rochers ni remparts, en 23 à 35 s. Chronos réglés à 90, 100, 110, 120 et 130 s, soit environ 3,5 à 4
+  fois ce temps (un joueur cherche les passages et crie).
+- À 3.5 en continu, le niveau 4 perd tous ses chameaux en route. Le pilote, qui ne crie pas, arrive
+  seul à B et la règle « au moins un chameau » bloque bien la victoire.
+- Décoinçage, dans un creux de 100 px de profondeur et sur 20 essais : le guide sort 18 fois avec,
+  0 fois sans. Dans un U de 260 px, il ne sort pas : c'est au joueur de reculer. Sur les 5 niveaux,
+  il se déclenche une seule fois.
+- Écrans vérifiés par captures Chrome headless : titre, niveaux, jeu (HUD et boussole), fin, villes.
+
+### Limites
+- Les chronos et le barème sont à valider en jouant : le pilote connaît le chemin.
+- Tous les niveaux sont jouables dès le début : le verrouillage par étoiles est prévu à l'étape C.
+- Les chameaux perdus restent « bêtes » (wander) jusqu'à l'étape B.
+
+### Tester
+1. `python -m http.server 8000` puis http://localhost:8000 (ou la page GitHub Pages après le push).
+2. Titre → clic → choisir le niveau 1. Suivre la boussole jusqu'à B.
+3. Victoire : entrer dans la cour de B avec la file. Vérifier le score, les étoiles et le record
+   (recharger la page : le record doit rester).
+4. Défaite : attendre la fin du chrono, ou casser toute la file en allant vite et attendre 10 s.
+5. `P` ou `Échap` pendant la partie : pause, puis `R` (recommencer) ou `M` (niveaux).
+6. Coincer le guide dans un creux entre deux rochers, souris loin derrière : avec `D`, « décoinçage » s'affiche.
