@@ -60,15 +60,19 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 - `Maj` maintenu : sprint (+30 % de vitesse, le guide n'attend plus la file)
 - `P` / `Échap` : pause · `R` : recommencer le niveau · `M` (pause, fin) : choix du niveau
 - Écran des niveaux : clic, `1`–`5`, ou `←` `→` puis `Entrée`
-- `D` : debug · `H` : masquer le panneau
+- `D` : debug (ouvre aussi tous les niveaux) · `H` : masquer le panneau
+- Le cri a un délai de récupération de 4 s (`cryCooldown`)
 
 ## Vision (feuille de route)
 
 Le joueur est un guide qui mène une caravane de chameaux d'une ville à une autre.
 Déjà là : carte qui défile, rochers (avoid + collide), piste du guide (path following),
-villes A et B, boussole, états du jeu, chrono, score et étoiles, 5 niveaux provisoires.
+villes A et B, boussole, états du jeu, chrono, score et étoiles.
 Étape B faite : ligne de vue, troupeau des perdus (cohesion + align), retour autonome.
-En cours : étape C (niveaux et carte plus complexes).
+Étape C faite : canyons, fourches, culs-de-sac, sable mou (frottement), dunes (obstacles
+mous), vérification BFS (NavGrid), 5 niveaux à débloquer, tutoriel du niveau 1.
+Le pilote automatique (démo) doit gagner les 5 niveaux : à revérifier après tout
+changement de génération ou de comportement, dans le navigateur (vrai bruit de Perlin).
 À venir (niveaux 6+) : soif et oasis (seek), pillards (wander → pursue → flee),
 tempête de sable (force de vent) ; puis sons, passe UI. Mode démo : `AutoPilot` (déjà
 utilisé derrière l'écran titre).

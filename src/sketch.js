@@ -36,7 +36,13 @@ const DEFAULT_PARAMS = Object.freeze({
   avoidMargin: 4,      // marge ajoutée au rayon des rochers pour l'évitement (px)
   trailStep: 8,        // espacement des points de la piste du guide (px)
   trailLookAhead: 60,  // avance le long de la piste en retour (px)
-  sightDist: 900,      // portée de la vue d'un chameau qui cherche la piste (px)
+  sightDist: 600,      // portée de la vue d'un chameau qui cherche la piste (px)
+  returnSpeed: 0.75,   // vitesse d'un chameau qui revient (fraction de camelMaxSpeed)
+  cryCooldown: 4,      // s entre deux cris (le guide reprend son souffle)
+  // Terrain : frottement f = −k × vel (vitesse d'équilibre ≈ maxForce / k)
+  softDrag: 0.1,       // sable mou
+  duneDrag: 0.2,       // dune (traversée par le guide seulement)
+  wAvoidDune: 2.0,     // poids de l'évitement des dunes par les chameaux
   // Petit troupeau des perdus (cohesion + align entre perdus, un peu de wander)
   herdRadius: 160,     // rayon de voisinage du troupeau (px)
   wCohesion: 0.8,

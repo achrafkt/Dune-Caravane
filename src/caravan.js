@@ -83,6 +83,9 @@ class Caravan {
     }
     for (const camel of this.camels) camel.applyBehaviors(this, params, world, obstacles);
     for (const camel of this.camels) {
+      // Sable mou, dunes : frottement opposé à la vitesse
+      const k = world.dragAt ? world.dragAt(camel.pos, params) : 0;
+      if (k > 0) camel.applyForce(camel.friction(k));
       camel.collide(obstacles); // les rochers bloquent : jamais traversés
       camel.update();
     }

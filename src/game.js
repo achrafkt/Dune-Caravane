@@ -15,6 +15,9 @@
 //   Défaite  : chrono écoulé, ou plus aucun chameau en file pendant > 10 s.
 // Vitesse du guide : réglée par le niveau (guideSpeedRatio, assistGuide, voir
 // Caravan.guideMaxSpeed). Maj maintenu = sprint (+30 %, sans attendre la file).
+// Le cri a un délai de récupération (params.cryCooldown). Les niveaux se
+// débloquent avec les étoiles (Levels.unlockStars) ; en debug, tout est ouvert.
+// Niveau 1 : bulles d'aide (Tutorial).
 // Le meilleur score (et les étoiles) de chaque niveau est gardé dans
 // localStorage (lecture et écriture protégées : le jeu marche sans).
 //
@@ -53,6 +56,9 @@ class Game {
     this.result = null;
     this.sprinting = false;       // Maj maintenu pendant la partie
     this.autopilot = null;        // pilote de la démo (écran titre)
+    this.tutorial = null;         // bulles d'aide (niveau 1)
+    this.lockMessage = '';        // « il faut N étoiles » (écran des niveaux)
+    this.lockFrame = -1000;
     this.best = Game.loadBest();
     // Cartes cliquables de l'écran des niveaux (positions calculées au dessin)
     this.cards = Levels.LIST.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
@@ -82,6 +88,31 @@ class Game {
     } catch (e) {
       // Stockage indisponible (navigation privée…) : le record vit le temps de la session
     }
+  }
+
+  totalStars() {
+    let n = 0;
+    for (const id in this.best) n += this.best[id].stars || 0;
+    return n;
+  }
+
+  // Niveau i ouvert ? (assez d'étoiles, ou mode debug)
+  isUnlocked(i) {
+    return this.debug || this.totalStars() >= Levels.get(i).unlockStars;
+  }
+
+  // Demande de jeu depuis un menu : refusée (avec message) si le niveau est verrouillé
+  tryStartLevel(i) {
+    if (this.isUnlocked(i)) {
+      this.startLevel(i);
+      return true;
+    }
+    const need = Levels.get(i).unlockStars;
+    this.lockMessage = `Niveau ${i + 1} verrouillé : il faut ${need} ★ (tu en as ${this.totalStars()}).`;
+    this.lockFrame = frameCount;
+    this.selected = i;
+    this.state = 'niveaux';
+    return false;
   }
 
   static starsFor(arrived, total) {
@@ -128,6 +159,7 @@ class Game {
     if (i !== this.levelIndex || !this.desert) this.loadLevel(i);
     else this.resetRun();
     this.autopilot = null;
+    this.tutorial = i === 0 ? new Tutorial(this.guide) : null;
     this.state = 'jeu';
   }
 
@@ -170,6 +202,8 @@ class Game {
     this.sprinting = sprint;
     this.guide.maxSpeed = this.caravan.guideMaxSpeed(p, sprint);
     this.guide.applyBehaviors(obstacles, p);
+    const k = this.desert.dragAt(this.guide.pos, p); // sable mou, dunes
+    if (k > 0) this.guide.applyForce(this.guide.friction(k));
     this.guide.collide(obstacles);
     this.guide.update();
     this.caravan.update(p, this.desert, obstacles);
@@ -206,6 +240,7 @@ class Game {
 
     // Maj maintenu : sprint
     this._stepWorld(keyIsDown(SHIFT));
+    if (this.tutorial) this.tutorial.update(this);
 
     // Chrono et conditions de fin
     this.timeLeft -= dt;
@@ -246,7 +281,7 @@ class Game {
       for (let i = 0; i < this.cards.length; i++) {
         const c = this.cards[i];
         if (mouseX > c.x && mouseX < c.x + c.w && mouseY > c.y && mouseY < c.y + c.h) {
-          this.startLevel(i);
+          this.tryStartLevel(i);
           return;
         }
       }
@@ -264,10 +299,10 @@ class Game {
         break;
       case 'niveaux': {
         const d = parseInt(key, 10);
-        if (d >= 1 && d <= Levels.count) this.startLevel(d - 1);
+        if (d >= 1 && d <= Levels.count) this.tryStartLevel(d - 1);
         else if (keyCode === LEFT_ARROW) this.selected = (this.selected + Levels.count - 1) % Levels.count;
         else if (keyCode === RIGHT_ARROW) this.selected = (this.selected + 1) % Levels.count;
-        else if (enter) this.startLevel(this.selected);
+        else if (enter) this.tryStartLevel(this.selected);
         else if (esc) this.goTitle();
         break;
       }
@@ -288,15 +323,25 @@ class Game {
     }
   }
 
-  // Après une victoire : niveau suivant s'il existe ; sinon (ou après une défaite) : on rejoue
+  // Après une victoire : niveau suivant s'il existe et qu'il est ouvert ;
+  // sinon (ou après une défaite) : on rejoue
   continueAfterEnd() {
     const next = this.levelIndex + 1;
-    if (this.result && this.result.win && next < Levels.count) this.startLevel(next);
+    if (this.result && this.result.win && next < Levels.count && this.isUnlocked(next)) this.startLevel(next);
     else this.startLevel(this.levelIndex);
   }
 
-  // Le cri du guide : retourne le nombre de chameaux appelés
+  // Frames restantes avant de pouvoir crier à nouveau
+  cryWait() {
+    return Math.max(0, this.params.cryCooldown * 60 - (frameCount - this.cryFrame));
+  }
+
+  // Le cri du guide (refusé tant que le guide reprend son souffle)
   cry() {
+    if (this.cryWait() > 0) {
+      this.say('Le guide reprend son souffle…');
+      return;
+    }
     this.cryFrame = frameCount;
     const n = this.caravan.call();
     if (n === 0) this.cryMessage = this.caravan.lost.length ? 'Ils arrivent déjà…' : 'Toute la caravane est là.';
@@ -363,6 +408,7 @@ class Game {
       this._drawMinimap();
       this.compass.show(this.camera, this.desert.cityB.gate, this.guide.pos);
       this._drawHud();
+      if (this.tutorial && s === 'jeu') this.tutorial.draw(this.camera, this.guide);
     }
     if (s === 'titre') this._drawTitle();
     else if (s === 'niveaux') this._drawLevels();
@@ -430,6 +476,16 @@ class Game {
     textStyle(NORMAL);
     textSize(14);
     text(`En file : ${inFile} / ${this.level.camels}     Perdus : ${this.caravan.lost.length}`, 20, 44);
+    // Cri : prêt, ou secondes avant le prochain
+    const wait = this.cryWait();
+    textAlign(RIGHT, CENTER);
+    textSize(12);
+    if (wait > 0) fill(200, 170, 130);
+    else fill(150, 210, 120);
+    text(wait > 0 ? `Cri : ${Math.ceil(wait / 60)} s` : 'Cri prêt', 290, 44);
+    textAlign(LEFT, CENTER);
+    textSize(14);
+    fill(243, 230, 204);
     if (this.debug) {
       const base = this.params.camelMaxSpeed * this.params.guideSpeedRatio;
       const pace = Math.round((100 * this.guide.maxSpeed) / base);
@@ -544,6 +600,10 @@ class Game {
     textStyle(BOLD);
     textSize(30);
     text('Choisis un niveau', width / 2, 60);
+    fill(243, 230, 204);
+    textStyle(NORMAL);
+    textSize(14);
+    text(`Étoiles : ${this.totalStars()} / ${Levels.count * 3}${this.debug ? '  (debug : tout est ouvert)' : ''}`, width / 2, 92);
 
     const n = Levels.count;
     const gap = 16;
@@ -560,6 +620,38 @@ class Game {
       c.h = ch;
       const hover = mouseX > c.x && mouseX < c.x + c.w && mouseY > c.y && mouseY < c.y + c.h;
       if (hover) this.selected = i;
+      const open = this.isUnlocked(i);
+      if (!open) {
+        // Carte verrouillée : grisée, cadenas et étoiles requises
+        fill(45, 34, 24, 235);
+        if (i === this.selected) { stroke(150, 120, 90); strokeWeight(3); }
+        else { stroke(90, 70, 50); strokeWeight(1.5); }
+        rect(c.x, c.y, c.w, c.h, 10);
+        const cx = c.x + cw / 2;
+        noStroke();
+        fill(150, 125, 95);
+        textStyle(BOLD);
+        textSize(20);
+        text(`Niveau ${lv.id}`, cx, c.y + 28);
+        // Cadenas
+        noFill();
+        stroke(150, 125, 95);
+        strokeWeight(4);
+        arc(cx, c.y + 92, 30, 34, PI, TWO_PI);
+        noStroke();
+        fill(150, 125, 95);
+        rect(cx - 22, c.y + 92, 44, 36, 5);
+        fill(45, 34, 24);
+        circle(cx, c.y + 106, 8);
+        rect(cx - 2, c.y + 106, 4, 12);
+        fill(200, 170, 130);
+        textStyle(NORMAL);
+        textSize(13);
+        text(`${lv.unlockStars} ★ requises`, cx, c.y + 156);
+        textSize(12);
+        text(`(tu en as ${this.totalStars()})`, cx, c.y + 176);
+        continue;
+      }
       fill(59, 42, 26, 235);
       if (i === this.selected) { stroke(240, 180, 92); strokeWeight(3); }
       else { stroke(120, 90, 60); strokeWeight(1.5); }
@@ -579,7 +671,7 @@ class Game {
       textSize(12);
       const m = Math.floor(lv.time / 60);
       text(`${lv.camels} chameaux · ${m}:${String(lv.time % 60).padStart(2, '0')}`, cx, c.y + 100);
-      text(`${lv.walls} murs de rochers`, cx, c.y + 117);
+      text(`${lv.walls} murs · ${lv.canyons + lv.forks} canyons · ${lv.deadEnds} impasses`, cx, c.y + 117);
       text(`Aide du guide : ${Math.round(lv.assistGuide * 100)} %`, cx, c.y + 134);
       text(lv.autoReturn >= 0 ? `Perdus : retour seul en ${lv.autoReturn} s` : 'Perdus : jamais seuls', cx, c.y + 151);
       const best = this.best[lv.id];
@@ -591,6 +683,11 @@ class Game {
     fill(243, 230, 204);
     textSize(13);
     text('Clic ou touches 1 à 5 pour jouer · ← → puis Entrée · Échap : titre', width / 2, y0 + ch + 36);
+    if (frameCount - this.lockFrame < 150) {
+      fill(240, 140, 100);
+      textStyle(BOLD);
+      text(this.lockMessage, width / 2, y0 + ch + 62);
+    }
     pop();
   }
 
@@ -612,7 +709,7 @@ class Game {
   _drawEnd() {
     const r = this.result;
     push();
-    const y = this._panel(Math.min(460, width - 40), r.win ? 330 : 220);
+    const y = this._panel(Math.min(460, width - 40), r.win ? 350 : 220);
     textAlign(CENTER, CENTER);
     if (r.win) fill(240, 180, 92);
     else fill(230, 110, 80);
@@ -642,8 +739,13 @@ class Game {
     }
     fill(240, 180, 92);
     textSize(13);
-    const hasNext = r.win && this.levelIndex + 1 < Levels.count;
+    const next = this.levelIndex + 1;
+    const hasNext = r.win && next < Levels.count && this.isUnlocked(next);
     text(`${hasNext ? 'Entrée : niveau suivant' : 'Entrée : rejouer'} · R : rejouer · M : niveaux`, width / 2, yy);
+    if (r.win && next < Levels.count && !this.isUnlocked(next)) {
+      fill(200, 170, 130);
+      text(`Niveau ${next + 1} : il faut ${Levels.get(next).unlockStars} ★ (tu en as ${this.totalStars()})`, width / 2, yy + 22);
+    }
     pop();
   }
 }

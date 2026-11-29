@@ -47,6 +47,7 @@ class Vehicle {
     this._fAlign = createVector();
     this._avg = createVector();
     this._fCollide = createVector();
+    this._fFriction = createVector();
     this._next = createVector();
 
     // --- Évitement d'obstacles (gardés pour l'affichage debug) ---
@@ -260,6 +261,16 @@ class Vehicle {
       fy * (1 - urgency) + fx * side
     ).setMag(this.maxSpeed);
     return this._steer(d, out);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Frottement (sable mou, dunes)
+  // ---------------------------------------------------------------------------
+  // Force physique opposée à la vitesse : f = −k × vel. Ce n'est pas un
+  // comportement de pilotage : le terrain freine, et la vitesse d'équilibre
+  // devient ≈ maxForce / k (un véhicule à faible maxForce ralentit davantage).
+  friction(k, out = this._fFriction) {
+    return out.set(this.vel).mult(-k);
   }
 
   // ---------------------------------------------------------------------------

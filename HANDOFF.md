@@ -479,3 +479,113 @@ Vérifié dans Chrome headless : aucune erreur JS, la démo avance, le niveau 5 
   part de mémoire), puis `retour · piste` le long du chemin.
 - Ne pas crier au niveau 1 : les perdus reviennent seuls après environ 6 s. Au niveau 5, jamais.
 - Crier puis casser la file juste après : les nouveaux perdus reviennent aussi.
+
+## 2026-11-29 — Étape C : niveaux et carte plus complexe (+ rééquilibrage du retour)
+
+### Retour de jeu pris en compte
+« Un peu trop facile : les chameaux perdus retrouvent le guide trop vite. » On vise un juste milieu :
+- un chameau qui revient marche à **75 %** de sa vitesse (`returnSpeed`), et sa vue porte à
+  **600 px** au lieu de 900 (`sightDist`) ;
+- le cri a un **délai de récupération de 4 s** (`cryCooldown`), affiché dans le HUD (« Cri prêt »
+  ou « Cri : 3 s ») ;
+- les retours autonomes sont plus lents : 8 / 12 / 18 / 28 s / jamais.
+
+Mesure : 3 perdus à 250-500 px, un cri, guide immobile. Médiane pour qu'ils soient tous revenus :
+**5,4 s → 8,5 s**.
+
+### Fait
+- **`NavGrid`** (`navGrid.js`) : grille d'occupation (case de 20 px, une case est bloquée à moins de
+  r + clearance d'un obstacle) et BFS 8-connexe, sans couper les coins entre deux rochers.
+  `simplify()` lisse le chemin (« tirer la ficelle »).
+- **`DesertMap`** réécrit autour de passages décrits par une ligne brisée et une demi-largeur. Un
+  rocher de mur est omis s'il touche un couloir.
+  - Types de murs : `passage` (1 ou 2 trouées de 150 à 200 px), `canyon` (couloir de 96 à 110 px,
+    sinueux, long au plus de 80 % de l'écart entre murs, avec ses deux parois de rochers) et
+    `fourche` (un canyon près de la ligne directe, plus une large trouée de 230 à 270 px loin de là).
+  - **Culs-de-sac** : fausse trouée refermée côté B par une poche (deux parois et un fond irréguliers).
+  - **Sable mou** (`SoftSand`) : frottement `f = −softDrag × vel` (0,1) par `applyForce`. La vitesse
+    d'équilibre vaut environ maxForce / k : les chameaux (0,15) ralentissent plus que le guide (0,25),
+    donc la file s'étire. À partir du niveau 2, la moitié des zones est posée à l'abord d'un passage.
+  - **Dunes** (`Dune`) : obstacles mous, contournés par les chameaux (`avoid`, poids `wAvoidDune`)
+    mais absents de `collide`. Le guide les traverse avec un frottement de 0,2. Si la place d'un
+    chameau sur la piste est dans une dune, il ne l'évite pas : il la traverse aussi (sinon il
+    tournerait autour de sa cible). Dessin : barkhane (croissant, crête, face d'avalanche).
+  - **Vérification** : un BFS depuis le départ jusqu'à la cour de B, avec une demi-largeur de 18 px
+    (un chameau et sa marge). S'il échoue, on régénère avec la graine + 7919 × essai, ce qui reste
+    déterministe.
+  - `clearPath()` (rochers et dunes), `dragAt()`, `lineOfSight()` factorisés via `_segmentHits`.
+- **`Vehicle.friction(k)`** : force physique (comme `collide`), appliquée au guide dans
+  `Game._stepWorld` et aux chameaux dans `Caravan.update`, avant `collide`.
+- **`AutoPilot`** reprogrammé.
+  - Itinéraire planifié sur `NavGrid` (demi-largeur de 26 px, dunes bloquantes, avec des replis),
+    puis lissé.
+  - **Path following** sur le segment en cours : projection du guide plus 80 px d'avance.
+  - Il s'arrête si un chameau en file a plus de 55 px de retard et repart sous 30 px. Au bout de 3 s
+    d'arrêt, la file est coincée : il repart et marche au moins 5 s.
+  - Il crie toutes les 4 s s'il y a des perdus et les attend 10 s au plus.
+- **`Levels`** : tableau complet (caravane, temps, carte, progression, `hazards: null` pour la
+  suite). Le niveau 1 est le tutoriel : 2 murs, ni canyon ni cul-de-sac.
+- **Déblocage** : un niveau s'ouvre avec le total d'étoiles (0 / 2 / 4 / 7 / 10). Les cartes
+  verrouillées sont grisées, avec un cadenas et les étoiles requises ; un message s'affiche si on
+  insiste. L'écran de fin propose le niveau suivant seulement s'il est ouvert. **En debug (`D`), tout
+  est ouvert.**
+- **`Tutorial`** (`tutorial.js`), niveau 1 : trois bulles au-dessus du guide, « La souris guide »,
+  « Clic = cri », « Maj = sprint ». Chacune est validée par l'action (s'éloigner de 160 px, crier,
+  sprinter ½ s), ou passe toute seule au bout de 8 s.
+
+### Paramètres
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `returnSpeed` | 0.75 | vitesse d'un chameau qui revient |
+| `sightDist` | 600 | portée de la vue (px), 900 avant |
+| `cryCooldown` | 4 | s entre deux cris |
+| `softDrag` / `duneDrag` | 0.1 / 0.2 | frottement du sable mou / d'une dune |
+| `wAvoidDune` | 2.0 | poids de l'évitement des dunes |
+| `DesertMap.NAV_CELL` / `NAV_CLEAR` | 20 / 18 px | grille de vérification |
+| `AutoPilot.PLAN_CLEAR` / `LOOKAHEAD` | 26 / 80 px | planification, suivi |
+| `AutoPilot.LAG_STOP` / `LAG_GO` / `HOLD_MAX` / `HOLD_COOLDOWN` | 55 / 30 px / 180 / 300 frames | arrêts |
+
+Niveaux (`levels.js`) :
+
+| Niveau | Chameaux | Chrono | Murs (canyons / fourches) | Culs-de-sac | Sable / dunes | Étoiles requises |
+|---|---|---|---|---|---|---|
+| 1 | 6 | 100 s | 2 (0 / 0) | 0 | 2 / 3 | 0 |
+| 2 | 8 | 110 s | 3 (1 / 0) | 1 | 4 / 5 | 2 |
+| 3 | 10 | 130 s | 4 (1 / 1) | 2 | 6 / 6 | 4 |
+| 4 | 12 | 150 s | 4 (2 / 1) | 3 | 8 / 8 | 7 |
+| 5 | 14 | 160 s | 5 (2 / 2) | 4 | 10 / 10 | 10 |
+
+### Mesures
+- **Pilote automatique dans Chrome**, vrai p5 et vrai bruit de Perlin, donc les vraies cartes :
+  **15 parties sur 15 gagnées** (5 niveaux × 3), tous les chameaux, 0 rupture, en 24 / 37 / 30 / 39 /
+  57 s. Trois défauts ont été corrigés en route :
+  1. chameau qui tournait autour de sa place située dans une dune ;
+  2. pilote figé en attendant une file coincée ;
+  3. pilote qui dérivait dans un cul-de-sac (d'où le path following).
+- **Simulation Node** (cartes différentes, bruit remplacé) : 5 niveaux gagnés, 0 px de
+  pénétration. Profils :
+  - prudent : ★★★ partout ;
+  - moyen (crie, ne regroupe pas la file) : ★★★, ★★★, ★★★, dispersée, ★★★ ;
+  - pressé : ★★★, ★★★, ★, dispersée, dispersée.
+- Génération : moins de 50 ms en simulation (hors peinture du décor).
+- Captures : cartes des niveaux 3 et 5 avec l'itinéraire du pilote, vignettes canyon / cul-de-sac /
+  sable mou / dune, écran des niveaux verrouillés, bulle du tutoriel.
+
+### Limites
+- **Simulation et navigateur** : les cartes de la simulation Node ne sont pas celles du jeu (bruit
+  remplacé). Pour la démo, seule la vérification dans Chrome fait foi.
+- **Culs-de-sac** : leur géométrie reste assez rectiligne.
+- **Dunes** : le croissant dessiné ne remplit pas tout le disque de collision.
+- **Bouchons** : dans un canyon, une file de 14 chameaux peut se gêner (le pilote le gère en repartant).
+- **Chronos** : environ 3 à 4 fois le temps du pilote, à confirmer en jouant.
+- **Tutoriel** : il réapparaît à chaque partie du niveau 1 (R compris).
+
+### Tester
+1. Niveau 1 : les 3 bulles. Victoire pour gagner des étoiles, puis le niveau 2 s'ouvre.
+2. `D` sur l'écran des niveaux ouvre tout. `D` en jeu montre les axes des passages (vert), les
+   culs-de-sac (rouge), le sable mou (bleu) et les dunes (orange).
+3. Niveau 3 ou plus : prendre un canyon (file serrée) ou la large trouée (plus long) ; ne pas se
+   faire piéger par une fausse trouée.
+4. Traverser du sable mou : la file s'étire. Traverser une dune avec le guide : les chameaux suivent,
+   lentement.
+5. Crier deux fois de suite : « Le guide reprend son souffle… ».

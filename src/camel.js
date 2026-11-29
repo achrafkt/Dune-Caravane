@@ -43,6 +43,7 @@ class Camel extends Vehicle {
     this.blanket = Camel.BLANKETS[id % Camel.BLANKETS.length];
     this.stride = random(TWO_PI); // phase de la marche
     this._anchor = createVector();
+    this._fAvoidDune = createVector();
     this.leader = null;      // Vehicle devant lui quand state === 'file'
     this.rank = 0;           // place dans la file (0 = juste derrière le guide)
     this.state = 'file';
@@ -67,13 +68,20 @@ class Camel extends Vehicle {
   }
 
   applyBehaviors(caravan, params, world, obstacles) {
-    // Paramètres réglables en direct (un chameau perdu erre à mi-vitesse)
-    this.maxSpeed = params.camelMaxSpeed * (this.state === 'perdu' ? 0.5 : 1);
+    // Paramètres réglables en direct : un perdu erre à mi-vitesse, un chameau
+    // qui revient marche à returnSpeed (il hésite, il est fatigué)
+    let speed = 1;
+    if (this.state === 'perdu') speed = 0.5;
+    else if (this.state === 'retour') speed = params.returnSpeed;
+    this.maxSpeed = params.camelMaxSpeed * speed;
     this.maxForce = params.camelMaxForce;
 
-    // Séparation et évitement calculés en premier : leurs vecteurs de sortie leur sont propres
+    // Séparation et évitement des rochers calculés en premier : leurs vecteurs de
+    // sortie leur sont propres. L'évitement des dunes vient après le choix de la
+    // cible (il en dépend, voir plus bas).
     const sep = this.separate(caravan.camels, params.sepRadius);
     const avoid = this.avoid(obstacles, params.avoidLookAhead, params.avoidMargin);
+    const rockAvoided = this.avoiding;
     const trail = caravan.trail;
 
     if (this.state === 'file') {
@@ -93,6 +101,19 @@ class Camel extends Vehicle {
       this.applyForce(this.boundaries(0, 0, world.w, world.h, params.boundaryMargin));
     }
 
+    // Dunes : contournées… sauf celle où se trouve la cible. Si le guide a
+    // traversé une dune, la place du chameau sur la piste est dedans : il la
+    // traverse aussi, freiné par le frottement (sinon il tournerait autour de
+    // sa cible sans jamais l'atteindre). Un perdu (sans cible) les contourne toutes.
+    if (world.dunes) {
+      let targetInDune = false;
+      if (this.state !== 'perdu') for (const d of world.dunes) if (d.contains(this.target)) targetInDune = true;
+      if (!targetInDune) {
+        this.applyForce(this.avoid(world.dunes, params.avoidLookAhead, params.avoidMargin, this._fAvoidDune)
+          .mult(params.wAvoidDune));
+        if (rockAvoided) this.avoiding = rockAvoided; // le debug montre le rocher en priorité
+      }
+    }
     this.applyForce(avoid.mult(params.wAvoid));
     this.applyForce(sep.mult(params.wSep));
   }
