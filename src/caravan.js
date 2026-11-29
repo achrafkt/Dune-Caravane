@@ -12,6 +12,7 @@
 //   moins de rejoinRadius de la place libre en queue de file.
 // Piste : le guide laisse une piste (Trail). La place du chameau de rang i est
 //   le point de piste à (i + 1) × followDist derrière le guide.
+// Allure : pace() indique au guide de ralentir quand un chameau prend du retard.
 // =============================================================================
 
 class Caravan {
@@ -23,6 +24,7 @@ class Caravan {
     this.lost = [];
     this.camels = [];
     this._slot = createVector();
+    this.maxLag = 0;           // retard max d'un chameau en file sur sa place (px)
     this.trail = new Trail(Caravan.TRAIL_CAPACITY, params.trailStep);
     this.trail.reset(guide.pos.x, guide.pos.y, guide.heading, (count + 2) * params.followDist);
 
@@ -68,6 +70,20 @@ class Caravan {
       camel.collide(obstacles); // les rochers bloquent : jamais traversés
       camel.update();
     }
+    // Retard du chameau le plus en retard sur sa place dans la file (px)
+    this.maxLag = 0;
+    for (const camel of this.members) {
+      this.maxLag = Math.max(this.maxLag, Math.sqrt(Vehicle.distSq(camel.pos, camel.target)));
+    }
+  }
+
+  // Le guide attend sa caravane : facteur (0..1] à appliquer à sa vitesse max.
+  // 1 tant que le plus en retard est à moins de waitStart px de sa place, puis
+  // décroît linéairement jusqu'à waitMinFactor à waitFull px. Comme waitFull
+  // est bien inférieur à breakDist, le guide ralentit AVANT que la file casse.
+  pace(params) {
+    const t = constrain((this.maxLag - params.waitStart) / (params.waitFull - params.waitStart), 0, 1);
+    return lerp(1, params.waitMinFactor, t);
   }
 
   _checkBreaks(params) {

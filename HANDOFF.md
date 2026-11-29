@@ -301,3 +301,50 @@ cartes diffèrent de celles du navigateur). 10 graines, guide en pilote automati
 4. Défaite : attendre la fin du chrono, ou casser toute la file en allant vite et attendre 10 s.
 5. `P` ou `Échap` pendant la partie : pause, puis `R` (recommencer) ou `M` (niveaux).
 6. Coincer le guide dans un creux entre deux rochers, souris loin derrière : avec `D`, « décoinçage » s'affiche.
+
+## 2026-11-29 — Correctif : le guide attend sa caravane
+
+### Problème
+Le guide allait trop vite et les chameaux se perdaient sans cesse. Deux causes ont été mesurées :
+1. **Vitesse** : le guide allait à 3.5 et les chameaux à 3.2 au plus. Chaque chameau vise un point
+   de la piste qui avance à la vitesse du guide, donc ils prenaient tous du retard jusqu'à la rupture.
+2. **Demi-tours** : quand le joueur revient sur ses pas, chaque chameau doit faire demi-tour.
+   Avec `maxForce = 0.15`, il ralentit d'abord (0,4 à 1,7 px/frame au moment des ruptures mesurées).
+   Pendant ce temps, le guide et le chameau devant, qui a déjà tourné, s'éloignent. Aucune de ces
+   ruptures n'implique un rocher ou un bouchon.
+
+### Fait
+- `guideMaxSpeed` par défaut : 3.5 → **3.0**, en dessous des chameaux (3.2).
+- **Le guide attend sa caravane** : `Caravan.maxLag` mesure le plus grand écart entre un chameau en
+  file et sa place sur la piste. `Caravan.pace(params)` en tire un facteur : 1 jusqu'à `waitStart`,
+  puis une baisse linéaire jusqu'à `waitMinFactor` à `waitFull`. `Game` fait
+  `guide.maxSpeed = guideMaxSpeed × pace`. En debug, le HUD affiche « allure du guide xx % ».
+- Bug corrigé dans `Vehicle.avoid` : avec `maxSpeed = 0`, une division par zéro donnait une
+  position NaN.
+
+### Paramètres (`DEFAULT_PARAMS`)
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `guideMaxSpeed` | 3.0 | vitesse normale du guide (< `camelMaxSpeed`) |
+| `waitStart` | 15 | retard (px) à partir duquel le guide ralentit |
+| `waitFull` | 60 | retard (px) auquel il marche au plus lent (toujours < `breakDist`, de 150 à 200) |
+| `waitMinFactor` | 0.1 | fraction de vitesse au plus lent |
+
+### Mesures (simulation Node headless)
+- Pilote automatique : les 5 niveaux sont gagnés avec tous les chameaux et 0 rupture, en 28 à 44 s.
+  Sans l'attente, le niveau 4 perdait ses 12 chameaux, même à 3.0.
+- Joueur erratique (cible au hasard toutes les 0,75 s, demi-tours compris, 60 s par niveau) :
+  - avant : 5 à 14 ruptures par niveau ;
+  - réglage 25/90/0.3 : 0 à 9 ;
+  - réglage retenu 15/60/0.1 : 0 sur les niveaux 1 à 4, 0 ou 1 sur le niveau 5 selon le tirage ;
+  - guide poussé à 5 : 0 à 2.
+
+### Limites
+- On peut encore casser la file en zigzaguant violemment ou en poussant le slider de vitesse au
+  maximum : la mécanique du cri reste utile.
+- Le guide ralentit tout seul ; un indicateur visible (hors debug) pourrait l'expliquer au joueur
+  pendant la passe UI.
+
+### Tester
+Niveau 1, avancer normalement : la file suit sans casser. Faire des demi-tours brusques : le guide
+ralentit (avec `D`, « allure du guide » descend vers 10 %) puis repart quand la file est reformée.

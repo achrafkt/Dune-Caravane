@@ -176,7 +176,8 @@ class Vehicle {
   avoid(obstacles, lookAhead, margin, out = this._fAvoid) {
     const fx = Math.cos(this.heading);
     const fy = Math.sin(this.heading);
-    const speedRatio = Math.min(1, Math.sqrt(this.vel.magSq()) / this.maxSpeed);
+    // (maxSpeed peut valoir 0 : véhicule immobilisé → pas d'anticipation, pas de NaN)
+    const speedRatio = this.maxSpeed > 0 ? Math.min(1, Math.sqrt(this.vel.magSq()) / this.maxSpeed) : 0;
     const ahead = this.r + lookAhead * speedRatio;
     this.avoidAhead = ahead;
     this.avoiding = null;

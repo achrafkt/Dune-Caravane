@@ -157,7 +157,8 @@ class Game {
     }
 
     // Forces → contrainte des rochers → intégration
-    this.guide.maxSpeed = p.guideMaxSpeed;
+    // Le guide attend sa caravane : il ralentit si un chameau prend du retard
+    this.guide.maxSpeed = p.guideMaxSpeed * this.caravan.pace(p);
     this.guide.applyBehaviors(obstacles, p);
     this.guide.collide(obstacles);
     this.guide.update();
@@ -388,7 +389,10 @@ class Game {
     textStyle(NORMAL);
     textSize(14);
     text(`En file : ${inFile} / ${this.level.camels}     Perdus : ${this.caravan.lost.length}`, 20, 44);
-    if (this.debug) text('Mode debug (D)', 20, 62);
+    if (this.debug) {
+      const pace = Math.round(100 * this.caravan.pace(this.params));
+      text(`Mode debug (D) · allure du guide ${pace} %`, 20, 62);
+    }
 
     // Chrono (haut centre)
     const t = Math.ceil(this.timeLeft);
