@@ -6,10 +6,16 @@
 //              (rang + 1) × followDist derrière le guide, mesuré le long de la piste.
 //              La file passe donc où le guide est passé, autour des rochers.
 //              Le lien avec le leader (chameau devant) sert à la rupture.
-//   'perdu'  : lien cassé, il erre (wander), reste dans le monde (boundaries).
-//   'retour' : après le cri, path following le long de la piste : il vise un
-//              point de piste un peu plus loin que son point le plus proche, en
-//              direction de la place libre en queue de file.
+//   'perdu'  : lien cassé. Il forme un petit troupeau avec les autres perdus
+//              (cohesion + align + separate) avec un peu de wander, et reste dans
+//              le monde (boundaries). Il se souvient du dernier point de piste
+//              qu'il a VU (ligne de vue libre de rochers).
+//   'retour' : après le cri (ou seul, au bout de autoReturn s selon le niveau) :
+//              1. 'rejoindre' : seek vers le point de piste le plus proche qu'il
+//                 voit ; s'il n'en voit aucun, vers le dernier point vu (mémoire) ;
+//              2. 'piste' : path following le long de la piste (projection
+//                 locale, voir Trail.projectLocal) jusqu'à la place en queue.
+//              Ça évite le chameau qui fonce vers la piste à travers un mur.
 // Dans tous les états : separate (entre chameaux) et avoid (rochers), puis la
 // contrainte de non-pénétration (Vehicle.collide), appelée par Caravan.
 // Les changements d'état sont gérés par Caravan.
@@ -19,6 +25,10 @@ class Camel extends Vehicle {
   // Couleurs du debug (cible en file / place visée en retour)
   static DEBUG_FILE = '#288c3c';
   static DEBUG_RETOUR = '#dc7814';
+  static SIGHT_EVERY = 20;   // en retour : frames entre deux recherches de ligne de vue
+  static MEMORY_EVERY = 30;  // perdu : frames entre deux mises à jour de la mémoire
+  static REACH = 30;         // distance à laquelle le point de piste visé est atteint (px)
+  static PROJECT_WINDOW = 8; // path following : fenêtre de projection (± points de piste)
   static SNOUT = 37; // distance centre → bout du museau (px), le chameau mesure ~65 px
   // Couvertures de selle (rouge, indigo, vert, ocre), une par chameau
   static BLANKETS = [[168, 48, 40], [46, 62, 120], [34, 110, 96], [196, 140, 40]];
@@ -38,6 +48,17 @@ class Camel extends Vehicle {
     this.state = 'file';
     this.grace = 0;          // frames restantes pendant lesquelles le lien ne peut pas casser
     this.target = createVector(x, y); // point visé (gardé pour le debug)
+
+    // Perdu / retour
+    this.lostFrames = 0;           // frames passées perdu (retour autonome)
+    this.phase = 'rejoindre';      // en retour : 'rejoindre' puis 'piste'
+    this.goalAbs = -1;             // point de piste visé (indice absolu), −1 : aucun
+    this.goalSeen = false;         // vrai : point vu à l'instant ; faux : point de mémoire
+    this.goal = createVector(x, y);// position visée en phase 'rejoindre'
+    this.seenAbs = -1;             // mémoire : dernier point de piste vu (indice absolu)
+    this.seenPos = createVector(x, y); // … et sa position (la piste peut l'oublier)
+    this.pathAbs = 0;              // progrès sur la piste en phase 'piste' (indice absolu)
+    this.sightTimer = 0;           // frames avant la prochaine recherche de ligne de vue
 
     // Errance plus calme que la valeur par défaut
     this.wanderDist = 40;
@@ -59,22 +80,107 @@ class Camel extends Vehicle {
       trail.pointAt((this.rank + 1) * params.followDist, this.target);
       this.applyForce(this.arrive(this.target, params.slowRadius).mult(params.wArrive));
     } else if (this.state === 'perdu') {
-      this.applyForce(this.wander());
-      this.applyForce(this.boundaries(0, 0, world.w, world.h, params.boundaryMargin).mult(2));
+      this.lostFrames++;
+      // Mémoire : de temps en temps, regarder si on voit la piste
+      if (--this.sightTimer <= 0) {
+        this.sightTimer = Camel.MEMORY_EVERY;
+        const abs = trail.nearestVisible(this.pos, world, this.r * 0.6, params.sightDist);
+        if (abs >= 0) this._remember(trail, abs);
+      }
+      this._herd(caravan.herd, params, world);
     } else if (this.state === 'retour') {
-      // Path following : on avance le long de la piste vers la place en queue
-      const sTail = caravan.tailArc(params.followDist);
-      const sMe = trail.closestArc(this.pos);
-      const s = sMe > sTail
-        ? Math.max(sTail, sMe - params.trailLookAhead)
-        : Math.min(sTail, sMe + params.trailLookAhead);
-      trail.pointAt(s, this.target);
-      this.applyForce(this.arrive(this.target, params.slowRadius).mult(params.wArrive));
+      this._return(caravan, params, world);
       this.applyForce(this.boundaries(0, 0, world.w, world.h, params.boundaryMargin));
     }
 
     this.applyForce(avoid.mult(params.wAvoid));
     this.applyForce(sep.mult(params.wSep));
+  }
+
+  // Petit troupeau des perdus : cohesion + align entre perdus, un peu de wander
+  _herd(herd, params, world) {
+    this.applyForce(this.cohesion(herd, params.herdRadius).mult(params.wCohesion));
+    this.applyForce(this.align(herd, params.herdRadius).mult(params.wAlign));
+    this.applyForce(this.wander().mult(params.wWanderLost));
+    this.applyForce(this.boundaries(0, 0, world.w, world.h, params.boundaryMargin).mult(2));
+  }
+
+  _remember(trail, abs) {
+    this.seenAbs = abs;
+    trail.pointAtAbs(abs, this.seenPos);
+  }
+
+  // Lien cassé : le chameau était sur la piste à l'indice abs, il s'en souvient
+  startLost(trail, abs) {
+    this.state = 'perdu';
+    this.leader = null;
+    this.lostFrames = 0;
+    this.sightTimer = Camel.MEMORY_EVERY;
+    this._remember(trail, abs);
+  }
+
+  // Début du retour. fromMemory : partir d'abord vers le dernier point vu
+  // (retour autonome) au lieu de chercher tout de suite la piste des yeux.
+  startReturn(fromMemory) {
+    this.state = 'retour';
+    this.phase = 'rejoindre';
+    this.goalAbs = -1;
+    this.goalSeen = false;
+    this.sightTimer = fromMemory ? 60 : 0;
+  }
+
+  _return(caravan, params, world) {
+    const trail = caravan.trail;
+
+    if (this.phase === 'rejoindre') {
+      // Chercher des yeux le point de piste le plus proche (pas à chaque frame)
+      if (--this.sightTimer <= 0) {
+        this.sightTimer = Camel.SIGHT_EVERY;
+        const abs = trail.nearestVisible(this.pos, world, this.r * 0.6, params.sightDist);
+        this.goalSeen = abs >= 0;
+        if (this.goalSeen) {
+          this.goalAbs = abs;
+          this._remember(trail, abs);
+        }
+      }
+      // Où aller : le point vu ; sinon le dernier point vu (mémoire)
+      const seen = this.goalSeen && trail.has(this.goalAbs);
+      if (seen) trail.pointAtAbs(this.goalAbs, this.goal);
+      else this.goal.set(this.seenPos);
+      this.target.set(this.goal);
+      const atGoal = Vehicle.distSq(this.pos, this.goal) < Camel.REACH * Camel.REACH;
+      if (!seen && atGoal && !trail.has(this.seenAbs)) {
+        // Rien en vue et mémoire épuisée : explorer (troupeau + wander) jusqu'à voir la piste
+        this._herd(caravan.herd, params, world);
+        return;
+      }
+      this.applyForce(this.seek(this.goal).mult(params.wArrive));
+      if (atGoal) {
+        const abs = seen ? this.goalAbs : this.seenAbs;
+        if (trail.has(abs)) {
+          this.phase = 'piste';
+          this.pathAbs = abs;
+        } else {
+          this.sightTimer = 0; // point oublié par la piste : regarder autour
+        }
+      }
+      return;
+    }
+
+    // Phase 'piste' : path following. Projection locale sur la piste, puis on
+    // vise un point trailLookAhead px plus loin en direction de la queue.
+    if (!trail.has(this.pathAbs)) {
+      this.startReturn(false);
+      return;
+    }
+    this.pathAbs = trail.projectLocal(this.pos, this.pathAbs, Camel.PROJECT_WINDOW);
+    const tailAbs = trail.absOfS(caravan.tailArc(params.followDist));
+    const look = params.trailLookAhead / trail.step;
+    const goalAbs = this.pathAbs < tailAbs
+      ? Math.min(tailAbs, this.pathAbs + look)
+      : Math.max(tailAbs, this.pathAbs - look);
+    trail.pointAtAbs(goalAbs, this.target);
+    this.applyForce(this.arrive(this.target, params.slowRadius).mult(params.wArrive));
   }
 
   update() {
@@ -288,8 +394,8 @@ class Camel extends Vehicle {
       drawingContext.setLineDash([]);
     }
 
-    if (this.state === 'file' || this.state === 'retour') {
-      // Cible derrière le leader (ou place en queue de file)
+    if (this.state === 'file' || (this.state === 'retour' && this.phase === 'piste')) {
+      // Place dans la file, ou point visé le long de la piste (path following)
       const c = this.state === 'file' ? Camel.DEBUG_FILE : Camel.DEBUG_RETOUR;
       stroke(c);
       strokeWeight(1);
@@ -297,7 +403,38 @@ class Camel extends Vehicle {
       noStroke();
       fill(c);
       circle(this.target.x, this.target.y, 6);
+    } else if (this.state === 'retour') {
+      // Ligne de vue vers le point de piste visé : pleine si vu, pointillée si mémoire
+      if (this.goalSeen) stroke(40, 150, 70);
+      else stroke(200, 110, 30);
+      strokeWeight(2);
+      if (!this.goalSeen) drawingContext.setLineDash([6, 5]);
+      line(this.pos.x, this.pos.y, this.goal.x, this.goal.y);
+      drawingContext.setLineDash([]);
+      noStroke();
+      fill(40, 150, 70);
+      circle(this.goal.x, this.goal.y, 8);
+    } else if (this.state === 'perdu' && this.seenAbs >= 0) {
+      // Mémoire : dernier point de piste vu
+      stroke(120, 60, 160, 150);
+      strokeWeight(1);
+      drawingContext.setLineDash([3, 5]);
+      line(this.pos.x, this.pos.y, this.seenPos.x, this.seenPos.y);
+      drawingContext.setLineDash([]);
+      noStroke();
+      fill(120, 60, 160);
+      circle(this.seenPos.x, this.seenPos.y, 5);
     }
+
+    // État du chameau au-dessus de lui
+    noStroke();
+    fill(40);
+    textSize(10);
+    textAlign(CENTER, BOTTOM);
+    let label = this.state;
+    if (this.state === 'retour') label += ' · ' + this.phase;
+    else if (this.state === 'perdu') label += ' · ' + Math.floor(this.lostFrames / 60) + ' s';
+    text(label, this.pos.x, this.pos.y - this.r - 14);
 
     // Numéro du chameau
     noStroke();

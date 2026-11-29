@@ -3,13 +3,17 @@
 // -----------------------------------------------------------------------------
 // members : la file, dans l'ordre (members[0] suit le guide).
 // lost    : les chameaux détachés ('perdu' ou 'retour').
+// herd    : les chameaux 'perdu' (le petit troupeau : cohesion + align entre eux).
 // camels  : tous les chameaux (pour la séparation), ordre fixe.
 //
 // Rupture : si un chameau est à plus de breakDist de son leader, il sort de la
 //   file et passe en 'perdu' ; celui qui le suivait prend son leader (la file se
 //   reconnecte) et reçoit un délai de grâce pour ne pas casser aussitôt.
-// Cri : les perdus passent en 'retour'. Réintégration en queue quand ils sont à
-//   moins de rejoinRadius de la place libre en queue de file.
+// Cri : les perdus passent en 'retour', et ceux qui cassent dans les CALL_WINDOW
+//   frames qui suivent aussi. Réintégration en queue quand ils sont à moins de
+//   rejoinRadius de la place libre en queue de file.
+// Retour autonome : un perdu repart seul au bout de params.autoReturn s
+//   (réglé par le niveau ; −1 = jamais).
 // Piste : le guide laisse une piste (Trail). La place du chameau de rang i est
 //   le point de piste à (i + 1) × followDist derrière le guide.
 // Allure : pace() indique au guide de ralentir quand un chameau prend du retard ;
@@ -17,12 +21,15 @@
 // =============================================================================
 
 class Caravan {
-  static TRAIL_CAPACITY = 800; // points de piste mémorisés (× trailStep px)
+  static TRAIL_CAPACITY = 1500; // points de piste mémorisés (× trailStep px = 12 km)
+  static CALL_WINDOW = 120;     // le cri rappelle aussi les ruptures des 2 s suivantes
 
   constructor(guide, count, params) {
     this.guide = guide;
     this.members = [];
     this.lost = [];
+    this.herd = [];
+    this.callWindow = 0;       // frames pendant lesquelles le dernier cri porte encore
     this.camels = [];
     this._slot = createVector();
     this.maxLag = 0;           // retard max d'un chameau en file sur sa place (px)
@@ -64,8 +71,16 @@ class Caravan {
 
   update(params, world, obstacles) {
     this.trail.record(this.guide.pos);
+    if (this.callWindow > 0) this.callWindow--;
     this._checkBreaks(params);
     this._checkRejoins(params);
+    // Troupeau des perdus, et retour autonome au bout de autoReturn s
+    this.herd.length = 0;
+    for (const camel of this.lost) {
+      if (camel.state !== 'perdu') continue;
+      if (params.autoReturn >= 0 && camel.lostFrames > params.autoReturn * 60) camel.startReturn(true);
+      else this.herd.push(camel);
+    }
     for (const camel of this.camels) camel.applyBehaviors(this, params, world, obstacles);
     for (const camel of this.camels) {
       camel.collide(obstacles); // les rochers bloquent : jamais traversés
@@ -112,8 +127,9 @@ class Caravan {
 
   _detach(i, params) {
     const camel = this.members.splice(i, 1)[0];
-    camel.state = 'perdu';
-    camel.leader = null;
+    // Il était sur la piste, à sa place de rang i : c'est le dernier point qu'il a vu
+    camel.startLost(this.trail, this.trail.absOfS((i + 1) * params.followDist));
+    if (this.callWindow > 0) camel.startReturn(false); // le cri porte encore
     this.lost.push(camel);
     this.relink();
     // Le chameau qui suivait vient de changer de leader : délai de grâce
@@ -139,9 +155,10 @@ class Caravan {
 
   // Le cri du guide : retourne le nombre de chameaux appelés
   call() {
+    this.callWindow = Caravan.CALL_WINDOW;
     let n = 0;
     for (const camel of this.lost) {
-      if (camel.state === 'perdu') { camel.state = 'retour'; n++; }
+      if (camel.state === 'perdu') { camel.startReturn(false); n++; }
     }
     return n;
   }

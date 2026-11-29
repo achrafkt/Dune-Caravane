@@ -154,6 +154,30 @@ class DesertMap {
     return true;
   }
 
+  // Ligne de vue : vrai si le segment (ax, ay) → (bx, by) ne coupe aucun obstacle
+  // (rochers, remparts, tentes) agrandi de `margin`. Test segment / cercle :
+  // distance du centre au segment comparée au rayon, avec rejet rapide par boîte.
+  lineOfSight(ax, ay, bx, by, margin) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const minX = Math.min(ax, bx), maxX = Math.max(ax, bx);
+    const minY = Math.min(ay, by), maxY = Math.max(ay, by);
+    for (const o of this.obstacles) {
+      const R = o.r + margin;
+      const ox = o.pos.x;
+      const oy = o.pos.y;
+      if (ox + R < minX || ox - R > maxX || oy + R < minY || oy - R > maxY) continue;
+      // Point du segment le plus proche du centre
+      let t = lenSq > 0 ? ((ox - ax) * dx + (oy - ay) * dy) / lenSq : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const cx = ax + dx * t - ox;
+      const cy = ay + dy * t - oy;
+      if (cx * cx + cy * cy < R * R) return false;
+    }
+    return true;
+  }
+
   // Si `p` est dans un rocher (agrandi de `clearance`), le repousse sur son bord.
   // Sert à ne pas donner au guide une cible inatteignable.
   pushOutside(p, clearance) {

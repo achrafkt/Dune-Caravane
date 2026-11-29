@@ -103,7 +103,8 @@ class Game {
     this.level = Levels.get(i);
     // Paramètres imposés par le niveau (sliders mis à jour ; « Valeurs par défaut » y revient)
     const lv = this.level;
-    this.ui.overrides = { breakDist: lv.breakDist, assistGuide: lv.assistGuide, guideSpeedRatio: lv.guideSpeedRatio };
+    this.ui.overrides = { breakDist: lv.breakDist, assistGuide: lv.assistGuide,
+      guideSpeedRatio: lv.guideSpeedRatio, autoReturn: lv.autoReturn };
     for (const key in this.ui.overrides) this.ui.setValue(key, this.ui.overrides[key]);
     if (this.desert) this.desert.dispose();
     this.desert = new DesertMap(this.level, this.params.followDist);
@@ -547,7 +548,7 @@ class Game {
     const n = Levels.count;
     const gap = 16;
     const cw = Math.min(190, (width - 40 - gap * (n - 1)) / n);
-    const ch = 210;
+    const ch = 222;
     const x0 = (width - (cw * n + gap * (n - 1))) / 2;
     const y0 = Math.max(100, height / 2 - ch / 2);
     for (let i = 0; i < n; i++) {
@@ -580,11 +581,12 @@ class Game {
       text(`${lv.camels} chameaux · ${m}:${String(lv.time % 60).padStart(2, '0')}`, cx, c.y + 100);
       text(`${lv.walls} murs de rochers`, cx, c.y + 117);
       text(`Aide du guide : ${Math.round(lv.assistGuide * 100)} %`, cx, c.y + 134);
+      text(lv.autoReturn >= 0 ? `Perdus : retour seul en ${lv.autoReturn} s` : 'Perdus : jamais seuls', cx, c.y + 151);
       const best = this.best[lv.id];
-      this._drawStars(best ? best.stars : 0, cx, c.y + 162, 22);
+      this._drawStars(best ? best.stars : 0, cx, c.y + 176, 22);
       fill(243, 230, 204);
       textSize(12);
-      text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, c.y + 192);
+      text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, c.y + 204);
     }
     fill(243, 230, 204);
     textSize(13);

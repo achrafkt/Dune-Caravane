@@ -7,9 +7,14 @@
 //   • Chameaux en file : le chameau de rang i vise le point de la piste situé à
 //     (i + 1) × followDist DERRIÈRE le guide, en distance mesurée le long de la
 //     piste. La file épouse donc les virages autour des rochers au lieu de couper.
-//   • Chameaux en retour : path following. Ils rejoignent le point de piste le
-//     plus proche, puis avancent le long de la piste jusqu'à la queue de la file.
-// Abscisse curviligne s : 0 = position du guide, croissante vers le passé.
+//   • Chameaux en retour : ils rejoignent le point de piste le plus proche qu'ils
+//     VOIENT (nearestVisible), puis path following le long de la piste
+//     (projectLocal) jusqu'à la queue de la file.
+// Deux repères :
+//   • abscisse curviligne s : 0 = position du guide, croissante vers le passé.
+//     Elle glisse quand le guide avance (un point fixe voit son s augmenter).
+//   • indice ABSOLU d'un point : son numéro de semis (0, 1, 2…), fixe pour
+//     toujours. C'est la mémoire des chameaux (point vu, progrès sur la piste).
 // =============================================================================
 
 class Trail {
@@ -20,8 +25,15 @@ class Trail {
     for (let i = 0; i < capacity; i++) this.pts.push(createVector());
     this.head = 0;   // indice du point le plus récent dans le tampon
     this.count = 0;  // nombre de points valides
+    this.pushed = 0; // nombre total de points semés (indice absolu du suivant)
     this.headPos = createVector(); // position courante du guide (s = 0)
   }
+
+  // Tampons de recherche partagés (pas d'allocation pendant le jeu)
+  static SAMPLE = 3;      // nearestVisible : un point sur SAMPLE est candidat
+  static MAX_TESTS = 24;  // nearestVisible : lignes de vue testées au plus
+  static _candD = new Float64Array(2048);
+  static _candK = new Int32Array(2048);
 
   // k = 0 : point le plus récent ; k = count − 1 : le plus ancien
   get(k) {
@@ -32,11 +44,13 @@ class Trail {
     this.head = (this.head + 1) % this.capacity;
     this.pts[this.head].set(x, y);
     this.count = Math.min(this.count + 1, this.capacity);
+    this.pushed++;
   }
 
   // Piste rectiligne de longueur `length` derrière (x, y) selon `heading`
   reset(x, y, heading, length) {
     this.count = 0;
+    this.pushed = 0;
     const n = Math.min(this.capacity, Math.ceil(length / this.step) + 1);
     const cx = Math.cos(heading);
     const cy = Math.sin(heading);
@@ -84,15 +98,66 @@ class Trail {
     return out.set(lerp(a.x, b.x, f), lerp(a.y, b.y, f));
   }
 
-  // Abscisse du point de piste le plus proche de `pos`
-  closestArc(pos) {
-    let best = Vehicle.distSq(pos, this.headPos);
-    let bestK = -1;
-    for (let k = 0; k < this.count; k++) {
+  // ---------------------------------------------------------------------------
+  // Indices absolus
+  // ---------------------------------------------------------------------------
+
+  get newestAbs() { return this.pushed - 1; }
+  get oldestAbs() { return this.pushed - this.count; }
+  absOfK(k) { return this.pushed - 1 - k; }
+  sOfAbs(abs) { return this._s0() + (this.pushed - 1 - abs) * this.step; }
+  absOfS(s) { return this.pushed - 1 - (s - this._s0()) / this.step; }
+  // Le point d'indice absolu `abs` est-il encore en mémoire ?
+  has(abs) { return abs >= this.oldestAbs && abs <= this.newestAbs; }
+
+  // Point d'indice absolu (éventuellement fractionnaire) `abs`, écrit dans `out`
+  pointAtAbs(abs, out) {
+    return this.pointAt(this.sOfAbs(abs), out);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Recherches
+  // ---------------------------------------------------------------------------
+
+  // Point de piste le plus proche de `pos` qui soit VISIBLE depuis pos (ligne de
+  // vue libre de rochers, voir DesertMap.lineOfSight), à moins de maxDist px.
+  // Retourne son indice absolu, ou −1. Coût borné : un point sur SAMPLE est
+  // candidat, puis on teste la ligne de vue du plus proche au plus loin, au plus
+  // MAX_TESTS fois.
+  nearestVisible(pos, world, margin, maxDist) {
+    const d = Trail._candD;
+    const kk = Trail._candK;
+    const maxSq = maxDist * maxDist;
+    let n = 0;
+    for (let k = 0; k < this.count && n < d.length; k += Trail.SAMPLE) {
       const dSq = Vehicle.distSq(pos, this.get(k));
-      if (dSq < best) { best = dSq; bestK = k; }
+      if (dSq <= maxSq) { d[n] = dSq; kk[n] = k; n++; }
     }
-    return bestK < 0 ? 0 : this._s0() + bestK * this.step;
+    for (let t = 0; t < Trail.MAX_TESTS; t++) {
+      let bi = -1;
+      let bd = Infinity;
+      for (let i = 0; i < n; i++) if (d[i] < bd) { bd = d[i]; bi = i; }
+      if (bi < 0) return -1;
+      d[bi] = Infinity;
+      const p = this.get(kk[bi]);
+      if (world.lineOfSight(pos.x, pos.y, p.x, p.y, margin)) return this.absOfK(kk[bi]);
+    }
+    return -1;
+  }
+
+  // Projection locale (path following) : indice absolu du point de piste le plus
+  // proche de `pos`, cherché seulement dans [abs − w, abs + w]. Rester local
+  // évite de sauter sur une autre portion de piste à travers un mur.
+  projectLocal(pos, abs, w) {
+    const lo = Math.max(this.oldestAbs, Math.round(abs) - w);
+    const hi = Math.min(this.newestAbs, Math.round(abs) + w);
+    let best = Infinity;
+    let bestAbs = Math.round(abs);
+    for (let a = lo; a <= hi; a++) {
+      const dSq = Vehicle.distSq(pos, this.get(this.pushed - 1 - a));
+      if (dSq < best) { best = dSq; bestAbs = a; }
+    }
+    return bestAbs;
   }
 
   showDebug() {

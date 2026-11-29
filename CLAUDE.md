@@ -67,7 +67,8 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 Le joueur est un guide qui mène une caravane de chameaux d'une ville à une autre.
 Déjà là : carte qui défile, rochers (avoid + collide), piste du guide (path following),
 villes A et B, boussole, états du jeu, chrono, score et étoiles, 5 niveaux provisoires.
-En cours : étape B (chameaux plus malins), étape C (niveaux et carte plus complexes).
+Étape B faite : ligne de vue, troupeau des perdus (cohesion + align), retour autonome.
+En cours : étape C (niveaux et carte plus complexes).
 À venir (niveaux 6+) : soif et oasis (seek), pillards (wander → pursue → flee),
 tempête de sable (force de vent) ; puis sons, passe UI. Mode démo : `AutoPilot` (déjà
 utilisé derrière l'écran titre).

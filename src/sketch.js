@@ -36,6 +36,13 @@ const DEFAULT_PARAMS = Object.freeze({
   avoidMargin: 4,      // marge ajoutée au rayon des rochers pour l'évitement (px)
   trailStep: 8,        // espacement des points de la piste du guide (px)
   trailLookAhead: 60,  // avance le long de la piste en retour (px)
+  sightDist: 900,      // portée de la vue d'un chameau qui cherche la piste (px)
+  // Petit troupeau des perdus (cohesion + align entre perdus, un peu de wander)
+  herdRadius: 160,     // rayon de voisinage du troupeau (px)
+  wCohesion: 0.8,
+  wAlign: 0.6,
+  wWanderLost: 0.6,
+  autoReturn: 6,       // s avant qu'un perdu revienne seul (−1 : jamais) — imposé par le niveau
   // Guide coincé : ne se rapproche plus de la souris alors qu'elle est loin → un peu de wander
   stuckProgress: 20,   // progrès minimal vers la cible par période de mesure (px)
   stuckTargetDist: 100,// distance à la cible au-delà de laquelle il devrait avancer (px)

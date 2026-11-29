@@ -412,3 +412,70 @@ Vérifié dans Chrome headless : aucune erreur JS, la démo avance, le niveau 5 
 - `Maj` maintenu : « SPRINT » s'affiche, le guide accélère et la file s'étire puis casse.
 - Panneau (`H`) : les sliders « Vitesse guide / chameaux » et « Assistance du guide » prennent les
   valeurs du niveau.
+
+## 2026-11-29 — Étape B : des chameaux plus malins
+
+### Fait
+- **Ligne de vue** : `DesertMap.lineOfSight(ax, ay, bx, by, margin)`. Test segment / cercle contre tous les
+  obstacles (rochers, remparts, tentes), avec rejet rapide par boîte englobante.
+- **Mémoire de la piste** (`Trail`).
+  - Chaque point semé a un **indice absolu** fixe (`pushed`, `absOfS`, `sOfAbs`, `pointAtAbs`, `has`).
+    L'abscisse `s` glisse quand le guide avance ; l'indice absolu, non. C'est ce que retiennent les chameaux.
+  - `nearestVisible(pos, world, margin, maxDist)` : un point sur 3 est candidat, puis on teste la ligne de
+    vue du plus proche au plus loin, 24 tests au plus.
+  - `projectLocal(pos, abs, w)` : projection sur la piste limitée à ±w points. Elle ne saute pas sur une
+    autre portion de piste à travers un mur.
+  - Capacité : 800 → 1500 points (12 km).
+- **Retour en deux phases** (`Camel._return`).
+  - `rejoindre` : toutes les 20 frames, recherche du point de piste visible le plus proche (portée
+    `sightDist` 900 px), puis seek. S'il n'en voit aucun : seek vers le dernier point vu (mémoire).
+    Si la mémoire est épuisée : il explore (troupeau + wander) jusqu'à voir la piste.
+  - `piste` : path following (projection locale, cible `trailLookAhead` px plus loin vers la queue,
+    arrive), jusqu'à la réintégration.
+- **Troupeau des perdus** : nouveaux comportements `Vehicle.cohesion` et `Vehicle.align` (flocking de
+  Reynolds, limités à `maxForce`), appliqués seulement entre perdus (`Caravan.herd`), plus un wander
+  affaibli. Un perdu met sa mémoire à jour toutes les 30 frames s'il voit la piste. Au moment de la
+  rupture, il retient sa place dans la file.
+- **Retour autonome** : au bout de `autoReturn` s (par niveau : 6 / 10 / 15 / 25 / jamais), un perdu
+  repart seul, d'abord vers le dernier point vu. Les cartes de niveau l'affichent.
+- **Cri prolongé** : `Caravan.CALL_WINDOW` = 120 frames. Un chameau qui casse dans les 2 s après le cri
+  part directement en retour.
+- **Debug** : au-dessus de chaque chameau, son état (`file`, `perdu · 4 s`, `retour · rejoindre`,
+  `retour · piste`). Ligne de vue vers le point visé, pleine si le point est vu, pointillée si c'est
+  la mémoire. Pour un perdu : sa mémoire.
+
+### Paramètres ajoutés (`DEFAULT_PARAMS`)
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `sightDist` | 900 | portée de la vue d'un chameau (px) |
+| `herdRadius` | 160 | voisinage du troupeau (px) |
+| `wCohesion` / `wAlign` / `wWanderLost` | 0.8 / 0.6 / 0.6 | poids du troupeau |
+| `autoReturn` | 6 | s avant retour seul (−1 : jamais), imposé par le niveau |
+| `Camel.SIGHT_EVERY` / `MEMORY_EVERY` / `REACH` / `PROJECT_WINDOW` | 20 / 30 / 30 px / ±8 | rythme et seuils |
+
+### Mesures (simulation Node headless)
+- **Piège du mur** (le guide longe l'autre côté d'un mur, chameau perdu juste en face, mémoire
+  effacée, 27 placements valides sur les 5 niveaux) : 26/27 revenus en 45 s, médiane 5 s. Avec
+  l'ancien choix du « point le plus proche, même à travers le mur » : 23/27. Les 4 échecs de l'ancien
+  sont des chameaux plaqués contre le mur, qui visent un point de l'autre côté.
+- **Troupeau** : 5 perdus dispersés, 15 s plus tard l'écart moyen est de 56 px, contre 534 px avec
+  l'ancien wander seul.
+- **Retour autonome** (3 perdus, sans cri, 40 s) : 11-12/12 sur les niveaux 1 à 4, 0/12 au niveau 5.
+- **Fenêtre du cri** : une rupture 1 s après le cri donne `retour`, puis la réintégration en 5 frames.
+- **Non-régression** : pilote prudent, 5 niveaux gagnés avec tous les chameaux (une rupture au
+  niveau 5, rattrapée). Pénétration 0 px. Chrome : aucune erreur, debug dessiné.
+
+### Limites
+- Un chameau coincé dans un creux au bord de la carte, sans piste en vue, peut explorer longtemps
+  (1 échec sur 27 dans le piège du mur).
+- La ligne de vue ne tient pas compte des autres chameaux : un troupeau peut se gêner dans un passage.
+- `nearestVisible` coûte jusqu'à 24 lignes de vue × ~600 obstacles par chameau en recherche, toutes
+  les 20 frames, ce qui est fluide en simulation. Si besoin, une grille spatiale des obstacles réglerait ça.
+
+### Tester
+- Niveau 2 ou 3, `D` activé. Casser la file (`Maj` en ligne droite) : les perdus restent groupés
+  (`perdu · x s`), avec un trait violet vers leur dernier point de piste vu.
+- Crier (clic) : `retour · rejoindre` avec un trait vert vers la piste visible (orange pointillé s'il
+  part de mémoire), puis `retour · piste` le long du chemin.
+- Ne pas crier au niveau 1 : les perdus reviennent seuls après environ 6 s. Au niveau 5, jamais.
+- Crier puis casser la file juste après : les nouveaux perdus reviennent aussi.

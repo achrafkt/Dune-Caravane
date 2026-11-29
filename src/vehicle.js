@@ -43,6 +43,9 @@ class Vehicle {
     this._fSeparate = createVector();
     this._fBoundaries = createVector();
     this._fAvoid = createVector();
+    this._fCohesion = createVector();
+    this._fAlign = createVector();
+    this._avg = createVector();
     this._fCollide = createVector();
     this._next = createVector();
 
@@ -151,6 +154,43 @@ class Vehicle {
     if (count === 0) return out.set(0, 0);
     sum.setMag(this.maxSpeed);
     return this._steer(sum, out);
+  }
+
+  // Cohesion (flocking de Reynolds) : seek vers le centre des voisins à moins de `radius`
+  cohesion(others, radius, out = this._fCohesion) {
+    const c = this._avg.set(0, 0);
+    const rSq = radius * radius;
+    let count = 0;
+    for (const other of others) {
+      if (other === this) continue;
+      if (Vehicle.distSq(this.pos, other.pos) < rSq) {
+        c.x += other.pos.x;
+        c.y += other.pos.y;
+        count++;
+      }
+    }
+    if (count === 0) return out.set(0, 0);
+    c.x /= count;
+    c.y /= count;
+    return this.seek(c, out);
+  }
+
+  // Align (flocking de Reynolds) : vise la vitesse moyenne des voisins à moins de `radius`
+  align(others, radius, out = this._fAlign) {
+    const v = this._desired.set(0, 0);
+    const rSq = radius * radius;
+    let count = 0;
+    for (const other of others) {
+      if (other === this) continue;
+      if (Vehicle.distSq(this.pos, other.pos) < rSq) {
+        v.x += other.vel.x;
+        v.y += other.vel.y;
+        count++;
+      }
+    }
+    if (count === 0 || v.magSq() < 1e-6) return out.set(0, 0);
+    v.setMag(this.maxSpeed);
+    return this._steer(v, out);
   }
 
   // Boundaries (« stay within walls » de Reynolds) : à moins de `margin`
