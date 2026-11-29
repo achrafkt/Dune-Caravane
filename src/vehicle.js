@@ -42,6 +42,18 @@ class Vehicle {
     this._fWander = createVector();
     this._fSeparate = createVector();
     this._fBoundaries = createVector();
+    this._fAvoid = createVector();
+    this._fCollide = createVector();
+    this._next = createVector();
+
+    // --- Évitement d'obstacles (gardés pour l'affichage debug) ---
+    this.avoiding = null;  // obstacle évité à cette frame (ou null)
+    this.avoidAhead = 0;   // longueur de la zone d'anticipation
+
+    // --- Forme de collision : corps (cercle de rayon r centré sur pos) et,
+    //     optionnellement, un « museau » (cercle noseR à noseDist devant) ---
+    this.noseDist = options.noseDist ?? 0;
+    this.noseR = options.noseR ?? 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -155,6 +167,104 @@ class Vehicle {
     return this._steer(d, out);
   }
 
+  // Avoid (« obstacle avoidance » de Reynolds). Les obstacles sont des cercles
+  // { pos, r }. On regarde devant soi un couloir de largeur 2 × (r + margin) et
+  // de longueur `ahead` (proportionnelle à la vitesse). Pour le premier
+  // obstacle qui coupe ce couloir, la vitesse désirée part sur le côté opposé
+  // à l'obstacle, et elle est d'autant plus latérale que le contact est proche.
+  // Si le véhicule est déjà en contact, il fuit le centre de l'obstacle.
+  avoid(obstacles, lookAhead, margin, out = this._fAvoid) {
+    const fx = Math.cos(this.heading);
+    const fy = Math.sin(this.heading);
+    const speedRatio = Math.min(1, Math.sqrt(this.vel.magSq()) / this.maxSpeed);
+    const ahead = this.r + lookAhead * speedRatio;
+    this.avoidAhead = ahead;
+    this.avoiding = null;
+
+    let best = null, bestT = Infinity, bestLy = 0;
+    let inside = null, insideDepth = 0;
+    for (const o of obstacles) {
+      const dx = o.pos.x - this.pos.x;
+      const dy = o.pos.y - this.pos.y;
+      const dSq = dx * dx + dy * dy;
+      const R = o.r + this.r + margin;    // rayon « gonflé » de l'obstacle
+      const reach = ahead + R;
+      if (dSq > reach * reach) continue;  // trop loin : rejet rapide
+      const contact = o.r + this.r;
+      if (dSq < contact * contact) {      // déjà en contact
+        const depth = contact - Math.sqrt(dSq);
+        if (depth > insideDepth) { inside = o; insideDepth = depth; }
+        continue;
+      }
+      // Repère local : lx devant, ly sur la normale gauche n = (−fy, fx)
+      const lx = dx * fx + dy * fy;
+      if (lx <= 0) continue;              // derrière
+      const ly = -dx * fy + dy * fx;
+      if (Math.abs(ly) >= R) continue;    // hors du couloir
+      const t = lx - Math.sqrt(R * R - ly * ly); // distance avant d'entrer dans R
+      if (t > ahead) continue;
+      if (t < bestT) { bestT = t; best = o; bestLy = ly; }
+    }
+
+    if (inside) {
+      this.avoiding = inside;
+      return this.flee(inside.pos, Infinity, out);
+    }
+    if (!best) return out.set(0, 0);
+    this.avoiding = best;
+    const urgency = 1 - constrain(bestT / ahead, 0, 1);
+    const side = bestLy > 0 ? -1 : 1; // obstacle à gauche → on part à droite
+    const d = this._desired.set(
+      fx * (1 - urgency) - fy * side,
+      fy * (1 - urgency) + fx * side
+    ).setMag(this.maxSpeed);
+    return this._steer(d, out);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Contrainte de non-pénétration (réaction des rochers)
+  // ---------------------------------------------------------------------------
+  // À appeler APRÈS les comportements et juste AVANT update(). Ce n'est pas un
+  // comportement de pilotage mais la réaction physique du rocher : une force qui
+  // retire exactement la part de la vitesse qui ferait entrer le corps (ou le
+  // museau) dans un rocher. Le véhicule glisse le long du bord. Cette force
+  // n'est volontairement PAS limitée à maxForce : sinon, en poussant assez fort
+  // (arrive + separate…), on pourrait traverser un rocher.
+  collide(obstacles) {
+    // Vitesse qu'aurait le véhicule à la fin de la frame
+    const v = this._next.set(this.vel).add(this.acc).limit(this.maxSpeed);
+    // Plusieurs passes : un coin entre deux rochers demande plusieurs corrections,
+    // et corriger v fait tourner le véhicule, donc bouge le museau
+    for (let pass = 0; pass < 4; pass++) {
+      const h = v.magSq() > 0.0001 ? v.heading() : this.heading;
+      const nx = Math.cos(h) * this.noseDist;
+      const ny = Math.sin(h) * this.noseDist;
+      let touched = false;
+      for (const o of obstacles) {
+        if (this._pushOut(o, 0, 0, this.r, v)) touched = true;
+        if (this.noseR > 0 && this._pushOut(o, nx, ny, this.noseR, v)) touched = true;
+      }
+      if (!touched) break;
+    }
+    // Force = vitesse corrigée − vitesse qu'on aurait eue sans correction
+    this.applyForce(this._fCollide.set(v).sub(this.vel).sub(this.acc));
+  }
+
+  // Si le cercle (pos + v + (ox, oy), rad) entre dans le rocher o, corrige v
+  // pour qu'il s'arrête pile sur son bord. Retourne vrai s'il y a eu correction.
+  _pushOut(o, ox, oy, rad, v) {
+    const dx = this.pos.x + v.x + ox - o.pos.x;
+    const dy = this.pos.y + v.y + oy - o.pos.y;
+    const R = o.r + rad;
+    const dSq = dx * dx + dy * dy;
+    if (dSq >= R * R) return false;
+    const d = Math.sqrt(dSq) || 0.0001;
+    const push = R - d;
+    v.x += (dx / d) * push;
+    v.y += (dy / d) * push;
+    return true;
+  }
+
   // ---------------------------------------------------------------------------
   // Affichage (à surcharger) et aides debug
   // ---------------------------------------------------------------------------
@@ -176,6 +286,22 @@ class Vehicle {
     strokeWeight(1.5);
     line(this.pos.x, this.pos.y,
       this.pos.x + this.vel.x * scale, this.pos.y + this.vel.y * scale);
+    pop();
+  }
+
+  // Zone d'anticipation de l'évitement, et obstacle évité en rouge
+  showAvoid() {
+    push();
+    stroke(200, 50, 40, 150);
+    strokeWeight(1);
+    const h = this.heading;
+    line(this.pos.x, this.pos.y,
+      this.pos.x + Math.cos(h) * this.avoidAhead, this.pos.y + Math.sin(h) * this.avoidAhead);
+    if (this.avoiding) {
+      noFill();
+      strokeWeight(2);
+      circle(this.avoiding.pos.x, this.avoiding.pos.y, this.avoiding.r * 2);
+    }
     pop();
   }
 

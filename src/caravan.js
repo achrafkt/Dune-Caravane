@@ -9,36 +9,38 @@
 //   file et passe en 'perdu' ; celui qui le suivait prend son leader (la file se
 //   reconnecte) et reçoit un délai de grâce pour ne pas casser aussitôt.
 // Cri : les perdus passent en 'retour'. Réintégration en queue quand ils sont à
-//   moins de rejoinRadius de la place derrière le dernier chameau (ou le guide).
+//   moins de rejoinRadius de la place libre en queue de file.
+// Piste : le guide laisse une piste (Trail). La place du chameau de rang i est
+//   le point de piste à (i + 1) × followDist derrière le guide.
 // =============================================================================
 
 class Caravan {
+  static TRAIL_CAPACITY = 800; // points de piste mémorisés (× trailStep px)
+
   constructor(guide, count, params) {
     this.guide = guide;
     this.members = [];
     this.lost = [];
     this.camels = [];
     this._slot = createVector();
+    this.trail = new Trail(Caravan.TRAIL_CAPACITY, params.trailStep);
+    this.trail.reset(guide.pos.x, guide.pos.y, guide.heading, (count + 2) * params.followDist);
 
-    // Placement initial en ligne derrière le guide
-    const h = guide.heading;
+    // Placement initial sur la piste, derrière le guide
     for (let i = 0; i < count; i++) {
-      const d = (i + 1) * params.followDist;
-      const camel = new Camel(
-        guide.pos.x - Math.cos(h) * d,
-        guide.pos.y - Math.sin(h) * d,
-        i + 1, h
-      );
+      this.trail.pointAt((i + 1) * params.followDist, this._slot);
+      const camel = new Camel(this._slot.x, this._slot.y, i + 1, guide.heading);
       this.members.push(camel);
       this.camels.push(camel);
     }
     this.relink();
   }
 
-  // Chaque chameau suit celui qui est devant lui ; le premier suit le guide
+  // Chaque chameau a pour leader celui qui est devant lui ; le premier, le guide
   relink() {
     for (let i = 0; i < this.members.length; i++) {
       this.members[i].leader = i === 0 ? this.guide : this.members[i - 1];
+      this.members[i].rank = i;
     }
   }
 
@@ -47,16 +49,25 @@ class Caravan {
     return n > 0 ? this.members[n - 1] : this.guide;
   }
 
-  // Place libre en queue de file, écrite dans `out`
-  tailSlot(followDist, out) {
-    return Camel.behind(this.tailLeader(), followDist, out);
+  // Abscisse (le long de la piste) de la place libre en queue de file
+  tailArc(followDist) {
+    return (this.members.length + 1) * followDist;
   }
 
-  update(params, world) {
+  // Place libre en queue de file, écrite dans `out`
+  tailSlot(followDist, out) {
+    return this.trail.pointAt(this.tailArc(followDist), out);
+  }
+
+  update(params, world, obstacles) {
+    this.trail.record(this.guide.pos);
     this._checkBreaks(params);
     this._checkRejoins(params);
-    for (const camel of this.camels) camel.applyBehaviors(this, params, world);
-    for (const camel of this.camels) camel.update();
+    for (const camel of this.camels) camel.applyBehaviors(this, params, world, obstacles);
+    for (const camel of this.camels) {
+      camel.collide(obstacles); // les rochers bloquent : jamais traversés
+      camel.update();
+    }
   }
 
   _checkBreaks(params) {
@@ -91,6 +102,7 @@ class Caravan {
         this.lost.splice(j, 1);
         camel.state = 'file';
         camel.leader = this.tailLeader();
+        camel.rank = this.members.length;
         camel.grace = params.graceFrames;
         this.members.push(camel);
       }
@@ -112,6 +124,7 @@ class Caravan {
   }
 
   showDebug(params) {
+    this.trail.showDebug();
     for (const camel of this.camels) camel.showDebug(params);
   }
 }

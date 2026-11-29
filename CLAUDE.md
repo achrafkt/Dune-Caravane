@@ -29,6 +29,10 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 - Les comportements (`seek, flee, arrive, pursue, evade, wander, separate, avoid, follow…`)
   **retournent un `p5.Vector` limité à `maxForce`**. `applyBehaviors()` les combine avec des poids.
 - La caméra elle-même est un `Vehicle` (elle suit le guide en arrive).
+- Seule exception au plafond `maxForce` : `Vehicle.collide(obstacles)`, la **réaction des rochers**
+  (contrainte de non-pénétration). Ce n'est pas un comportement : elle est appelée après
+  `applyBehaviors()` et juste avant `update()`, et retire la part de vitesse qui entrerait
+  dans un rocher. Les rochers ne sont donc jamais traversés.
 
 ## Conventions p5 / performance
 
@@ -50,14 +54,15 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 ## Contrôles actuels
 
 - Souris : cible du guide · Clic (sur le canevas) : cri, appelle les chameaux perdus
-- `D` : debug · `H` : masquer le panneau · `R` : recommencer
+- Molette (sur le canevas) ou `+` / `-` : zoom de la caméra (0,6 à 2,5 ; départ 1,4)
+- `D` : debug · `H` : masquer le panneau · `R` : recommencer · `N` : nouvelle carte
 
 ## Vision (feuille de route)
 
 Le joueur est un guide qui mène une caravane de chameaux d'une ville à une autre.
+Déjà là : carte 3200×2200 qui défile, rochers (avoid), piste du guide (path following).
 À venir : soif et oasis (seek), pillards (wander → pursue du dernier chameau → flee),
-tempête de sable (force de vent), carte plus grande que l'écran qui défile (la caméra
-est prête), obstacles (avoid), piste (path following), score, niveaux, mode démo, sons.
+tempête de sable (force de vent), ville d'arrivée, score, niveaux, mode démo, sons.
 
 ## Tester
 

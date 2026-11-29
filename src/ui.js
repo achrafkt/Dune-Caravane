@@ -8,9 +8,11 @@
 
 class Ui {
   static DEFINITIONS = [
-    { key: 'followDist',    label: 'Distance de suivi',     min: 15,   max: 100, step: 1 },
+    { key: 'followDist',    label: 'Distance de suivi',     min: 45,   max: 120, step: 1 },
     { key: 'wArrive',       label: 'Poids arrive',          min: 0,    max: 3,   step: 0.1 },
     { key: 'wSep',          label: 'Poids separate',        min: 0,    max: 4,   step: 0.1 },
+    { key: 'wAvoid',        label: 'Poids évitement',       min: 0,    max: 6,   step: 0.1 },
+    { key: 'avoidLookAhead', label: 'Anticipation évitement', min: 10, max: 150, step: 1 },
     { key: 'camelMaxSpeed', label: 'maxSpeed chameaux',     min: 0.5,  max: 8,   step: 0.1 },
     { key: 'camelMaxForce', label: 'maxForce chameaux',     min: 0.01, max: 1,   step: 0.01 },
     { key: 'breakDist',     label: 'Distance de rupture',   min: 50,   max: 300, step: 1 },

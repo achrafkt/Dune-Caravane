@@ -74,3 +74,150 @@ Mesures en simulation headless (monde 1200×800) :
 ### Suite proposée
 - Monde plus grand que l'écran (ne plus réécrire `world` dans `resizeToContainer`), décor de dunes.
 - Soif / oasis (seek), puis pillards (wander → pursue du dernier chameau → flee).
+
+## 2026-11-29 — Session 2 : carte peinte, rochers, évitement, piste du guide
+
+### Fait
+- **Monde 3200×2200** plus grand que l'écran ; la caméra défile. `resizeToContainer` ne touche plus `world`.
+- `DesertMap` (`desertMap.js`) : génération par graine.
+  - 4 murs de rochers qui traversent la carte, avec 1 ou 2 passages chacun, décalés d'un mur à l'autre
+    pour forcer un zigzag.
+  - Environ 55 massifs isolés, avec des couloirs d'au moins 70 px ; départ et abords des passages dégagés.
+  - Le décor peint est rendu une seule fois dans un `p5.Graphics` (densité 1) : fond sable, taches
+    aquarelle, traînées de vent selon un champ de flux de Perlin, gravillons, rochers avec ombre
+    gris-violet, plantes. `show()` ne copie que la partie visible.
+  - Mini-carte pré-réduite.
+- `Obstacle` (`obstacle.js`) : rocher circulaire `{pos, r}` pour la physique, galet irrégulier
+  (contenu dans le cercle) pour le dessin.
+- `Vehicle.avoid(obstacles, lookAhead, margin)` (obstacle avoidance de Reynolds).
+  - Couloir devant le véhicule, d'une longueur proportionnelle à la vitesse.
+  - Le premier obstacle qui coupe ce couloir provoque une vitesse désirée latérale, d'autant plus forte
+    que le contact est proche.
+  - En cas de contact, le véhicule fuit le centre du rocher.
+  - Utilisé par le guide et par tous les chameaux.
+- `Trail` (`trail.js`) : piste du guide, tampon circulaire de 800 points espacés de 8 px.
+  - **En file** : le chameau de rang i vise le point de piste à (i+1)×followDist derrière le guide,
+    mesuré le long de la piste. La file épouse donc les virages autour des rochers.
+  - **En retour** (path following) : point de piste le plus proche, puis avance de `trailLookAhead`
+    le long de la piste vers la place en queue.
+- Une cible souris dans un rocher est ramenée sur son bord (`DesertMap.pushOutside`).
+- Vignette rose-violet sur les bords de l'écran (pré-rendue).
+- Touche `N` : nouvelle carte. Sliders ajoutés : poids évitement, anticipation évitement.
+- Debug : cercles de collision des rochers visibles, passages, piste, couloir d'évitement et rocher évité.
+
+### Décisions
+- **La file suit la piste du guide** et non plus un point derrière le leader selon son cap. Avec
+  des rochers, l'ancienne cible tombait dans les rochers dans les virages. Le lien avec le leader
+  sert toujours à la rupture (`breakDist`). `Camel.behind` est supprimé.
+- Rochers peints dans le décor (statique) : aucun coût de dessin par frame.
+- Les murs touchent les bords haut et bas : il n'y a pas de contournement, il faut trouver les passages.
+
+### Paramètres ajoutés (`DEFAULT_PARAMS`)
+| Paramètre | Valeur | Slider | Rôle |
+|---|---|---|---|
+| `wAvoid` | 3.0 | oui | poids de l'évitement |
+| `avoidLookAhead` | 60 | oui | longueur d'anticipation à vitesse max (px) |
+| `avoidMargin` | 4 | non | marge ajoutée au rayon des rochers (px) |
+| `trailStep` | 8 | non | espacement des points de piste (px) |
+| `trailLookAhead` | 60 | non | avance le long de la piste en retour (px) |
+| `WORLD_W` / `WORLD_H` / `MAP_SEED` | 3200 / 2200 / 7 | non | constantes de `sketch.js` |
+| `DesertMap.WALLS` / `GAP_MIN..MAX` / `CLUSTERS` / `LANE` | 4 / 150..200 / 55 / 70 | non | génération |
+
+Mesures en simulation Node headless (p5 bouchonné, bruit de Perlin remplacé par des sinus, donc les
+cartes diffèrent de celles du navigateur). 10 graines, guide en pilote automatique à travers les
+4 murs :
+- Guide à 3.0 : il arrive au bout dans 10 cas sur 10, avec 0 rupture et aucune pénétration dans un
+  rocher (au plus 0,3 px).
+- Guide à 3.5 (> vitesse des chameaux) en continu : des cascades de ruptures, comme prévu. Après le cri,
+  tous reviennent en 7 à 25 s via la piste dans 9 cas sur 10. Dans le 10e, un chameau a recassé après
+  le cri (limite déjà connue).
+- Rendu vérifié par capture Chrome headless (1400×900).
+
+### Limites connues
+- **Pas de planification** : un chameau perdu loin derrière un mur peut avoir son point de piste le
+  plus proche de l'autre côté du mur. Il glisse alors le long du mur sans le franchir. On peut
+  l'atténuer en limitant le wander des perdus, ou ajouter plus tard une recherche de chemin.
+- Le guide peut se coincer dans un creux concave entre rochers. C'est le joueur qui l'en sort.
+- Évitement à un seul obstacle à la fois : entre deux rochers proches, léger zigzag possible.
+- Le décor est flou sur les écrans haute densité (calque en densité 1, choix pour la mémoire).
+- Pas de ville d'arrivée ni d'objectif : on traverse la carte.
+
+### Suite proposée
+- Ville de départ et ville d'arrivée (objectif, score), puis oasis et soif (seek).
+- Pillards (wander → pursue du dernier chameau → flee).
+
+## 2026-11-29 — Session 3 : rochers infranchissables, chameaux et guide réalistes
+
+### Fait
+- **Contrainte de non-pénétration** `Vehicle.collide(obstacles)`.
+  - Appelée après les comportements et avant `update()`, pour le guide et pour chaque chameau.
+  - Elle calcule la vitesse de fin de frame, puis corrige cette vitesse pour que le corps (rayon `r`)
+    et le museau (`noseR` à `noseDist` devant) s'arrêtent sur le bord du rocher. Le véhicule glisse
+    le long du rocher.
+  - Jusqu'à 4 passes, avec le museau recalculé à chaque passe : une correction fait tourner le
+    véhicule, donc bouger sa tête.
+  - La force appliquée vaut vitesse corrigée − (vel + acc).
+- Rochers dessinés plus « pleins » (rayons 0,9 à 1 et allongement 0,86 à 1) : ce qu'on voit
+  correspond à ce qui bloque.
+- **Chameau de Bactriane** vu de dessus, contour brun foncé dans le style des références :
+  - corps en poire et cou épais ;
+  - tête allongée, oreilles, yeux, naseaux ;
+  - deux bosses ombrées avec poils clairs ;
+  - couverture de selle rayée à franges (rouge, indigo, vert ou ocre selon le chameau) et deux outres ;
+  - pattes à l'amble (les deux pattes d'un côté ensemble) animées selon la distance parcourue ;
+  - queue qui balance, ombre portée gris-violet comme les rochers ;
+  - robe légèrement différente pour chaque chameau ;
+  - `?` au-dessus d'un perdu, `!` au-dessus d'un chameau en retour.
+- **Guide bédouin** vu de dessus : keffieh blanc avec plis et pan dans le dos, agal sombre, barbe,
+  bisht brun ouvert sur une thobe blanche, sandales animées, bâton tenu à droite.
+- **Corde** légèrement détendue, du museau de chaque chameau à la croupe du chameau devant
+  (`ropeAnchor`), et à la main du guide pour le premier.
+
+### Décisions
+- `collide` n'est **pas limitée à `maxForce`**. C'est la réaction physique du rocher et non un
+  comportement : limitée, elle pourrait être vaincue par arrive + separate. L'exception est notée dans CLAUDE.md.
+- Rayons de collision agrandis pour englober le dessin : chameau `r = 14`, tête `noseR = 7` à 31 px ;
+  guide `r = 15`.
+- Les chameaux mesurent maintenant environ 65 px : `followDist` passe de 40 à 68, `sepRadius` de 30 à 40 et
+  `breakDist` de 130 à 170. Le curseur « Distance de suivi » va de 45 à 120.
+- Départ déplacé à x = 700 (la file fait environ 550 px), murs entre 0,33 et 0,88 de la largeur, zone de départ
+  dégagée de 400 px.
+
+### Mesures (simulation Node headless, mêmes réserves qu'en session 2)
+- Guide à 3.0, 10 graines : il traverse les 4 murs à chaque fois, avec 0 rupture et 0 px de pénétration
+  (corps et tête).
+- Guide à 3.5 (défaut), 5 graines : 0 px de pénétration. Ruptures sur 2 cartes (guide plus rapide que
+  les chameaux, voulu).
+- Test extrême (évitement coupé `wAvoid = 0`, guide à 6, chameaux à 5) : les rochers tiennent seuls.
+  Résidu maximal de 2 px sur une frame, invisible puisque le dessin du rocher est un peu plus petit que son cercle.
+- Rendu vérifié par captures Chrome headless (taille réelle et zoom ×4).
+
+### Limites connues
+- **Pénétration résiduelle** : la limite `maxSpeed` appliquée dans `update()` peut rogner une correction
+  déjà en contact, d'où un résidu de 2 px au plus dans les cas extrêmes.
+- **Bâton du guide** : sa pointe dépasse le rayon de collision et peut mordre un peu sur un rocher.
+- **Chameaux entre eux** : ils ne se bloquent pas, ils se repoussent seulement par la séparation.
+- **Cri** : un chameau qui recasse après le cri n'est pas rappelé (limite de la session 1, toujours là).
+- **Taille** : à l'échelle 1, les chameaux restent assez petits sur un grand écran. Un zoom de caméra
+  serait facile à ajouter.
+
+## 2026-11-29 — Session 3 (suite) : zoom de caméra
+
+### Fait
+- `Camera` gère un zoom.
+  - Projection : écran = (monde − pos) × zoom + centre de l'écran. `apply()` fait `translate` (arrondi) puis `scale(zoom)`.
+  - `screenToWorld` applique l'inverse.
+  - Nouveaux accesseurs `worldViewW/H` (taille de la vue en px monde) et `left/top` (coin de la vue). Ils sont
+    utilisés par le bornage de la vue, le décor (copie de la partie visible), le debug et la mini-carte.
+- Contrôles : molette sur le canevas (sur le panneau, elle fait toujours défiler le panneau) et touches `+` / `-`.
+  Le zoom est borné de 0,6 à 2,5, part de 1,4 (`CAMERA_ZOOM`) et change par pas de 1,1 (`ZOOM_STEP`).
+
+### Décisions
+- Le zoom n'est pas une position : il rejoint `zoomTarget` par lissage (15 % de l'écart par frame),
+  et non par des forces. La position de la caméra reste un `Vehicle` en arrive.
+- Le zoom reste centré sur le guide, pas sur le curseur, pour ne pas lutter avec le suivi.
+
+### Limites
+- Le décor est rendu en densité 1 : au zoom 2,5 il devient flou. Le rendre en densité plus haute
+  coûterait environ 28 Mo × densité².
+- Zoom vérifié par capture headless (1,4). La molette n'a pas été testée à la main.
