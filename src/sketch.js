@@ -77,17 +77,30 @@ const ZOOM_STEP = 1.1;   // facteur par cran de molette ou appui sur + / −
 
 const params = { ...DEFAULT_PARAMS };
 
-let game, ui, gameContainer;
+let game, ui, sound, gameContainer;
 
 function setup() {
   gameContainer = select('#game');
   const canvas = createCanvas(gameContainer.elt.clientWidth, gameContainer.elt.clientHeight);
   canvas.parent('game');
   // Les clics de jeu ne viennent que du canevas (pas des sliders du panneau)
-  canvas.mousePressed(() => game.mousePressed());
+  canvas.mousePressed(() => {
+    sound.unlock(); // le son n'est permis qu'après un geste de l'utilisateur
+    game.mousePressed();
+  });
+  textFont(Theme.FONT_TEXT);
+  // Les polices Google ne sont chargées qu'à la demande : on les demande tout de suite
+  try {
+    document.fonts.load('700 40px Cinzel');
+    document.fonts.load('400 14px Nunito');
+    document.fonts.load('700 14px Nunito');
+  } catch (e) {
+    // Polices de repli du navigateur
+  }
 
+  sound = new Sound();
   ui = new Ui(params, DEFAULT_PARAMS);
-  game = new Game(params, ui);
+  game = new Game(params, ui, sound);
 }
 
 function draw() {
@@ -106,9 +119,11 @@ function mouseWheel(event) {
 }
 
 function keyPressed() {
+  sound.unlock();
   const k = key.toLowerCase();
   // Touches valables dans tous les états
-  if (k === 'd') game.debug = !game.debug;
+  if (k === 'm') sound.toggleMute();
+  else if (k === 'd') game.debug = !game.debug;
   else if (k === 'h') { ui.toggle(); resizeToContainer(); }
   else if (key === '+' || key === '=') game.camera.zoomBy(ZOOM_STEP);
   else if (key === '-' || key === '_') game.camera.zoomBy(1 / ZOOM_STEP);

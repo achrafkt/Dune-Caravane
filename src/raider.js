@@ -41,6 +41,7 @@ class Raider extends Vehicle {
     this.loot = false;                 // emmène un chameau volé
     this.captive = null;               // ce chameau (il suit en longe)
     this.stolen = null;                // chameau volé à cette frame (lu par Game)
+    this.alerted = false;              // vient de passer en chasse (lu par Game : son)
     this.stride = random(TWO_PI);
     this._fCamp = createVector();
     this._fGo = createVector();
@@ -90,6 +91,7 @@ class Raider extends Vehicle {
 
   applyBehaviors(caravan, guide, params, world, obstacles) {
     this.stolen = null;
+    this.alerted = false;
     this.timer++;
     this.maxForce = params.raiderForce;
 
@@ -108,7 +110,10 @@ class Raider extends Vehicle {
         }
         if (this.rest === 0 && this._sees(caravan.camels, params.raiderDetect)) {
           this.target = this._pickVictim(caravan, params);
-          if (this.target) this._setState('chasse');
+          if (this.target) {
+            this._setState('chasse');
+            this.alerted = true;
+          }
         }
         break;
       }

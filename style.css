@@ -3,7 +3,7 @@ html, body {
   height: 100%;
   overflow: hidden;
   background: #e6cf9f;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 body {
@@ -42,7 +42,9 @@ body {
 
 #panel h1 {
   margin: 0 0 4px;
-  font-size: 20px;
+  font-family: "Cinzel", serif;
+  font-size: 22px;
+  color: #f6c040;
 }
 
 .hint {
@@ -76,7 +78,7 @@ kbd {
 
 .row input[type="range"] {
   width: 100%;
-  accent-color: #d08a3a;
+  accent-color: #34b6aa;
 }
 
 #panel button {

@@ -711,3 +711,79 @@ Niveaux (`levels.js`) :
 - Au niveau 5, le pilote perd parfois 3 chameaux (un peu plus que les 1 ou 2 acceptés), mais il gagne
   toujours.
 
+## 2026-11-30 (fin) — Passe finale : interface et son
+
+Aucune nouvelle mécanique. Trois nouveaux fichiers, chargés avec les gestionnaires (avant `game.js`) :
+`theme.js`, `sound.js`, `dust.js`.
+
+### Fait
+- **`Theme`** : palette, polices et éléments dessinés en code.
+  - Palette : sable, ocre, terracotta, brun foncé, crème ; turquoise pour l'accent (prêt, sélectionné,
+    cliquable) ; or pour les étoiles. Couleurs en tableaux, pas de `color()` dans la boucle.
+  - Polices Google Fonts : **Cinzel** (titres) et **Nunito** (texte). Elles sont demandées dès le
+    `setup` (`document.fonts.load`) ; le panneau HTML les utilise aussi.
+  - Éléments : panneau arrondi semi-transparent avec ombre, titre ombré, étoiles dorées dessinées
+    (polygone à 10 sommets, reflet), icônes (sablier, chameau, cri avec anneau de recharge,
+    haut-parleur), voile.
+- **Écran titre** :
+  - grand titre « Dune Caravan » avec un filet ocre et un losange turquoise ;
+  - la démo tourne derrière, sous un dégradé pré-rendu (`titleShade`, refait au redimensionnement) ;
+  - bouton « Cliquer pour jouer » qui respire.
+- **HUD** :
+  - un panneau en haut au centre à trois cases : temps (sablier, qui clignote en terracotta sous
+    20 s), chameaux en file (avec perdus et volés), cri (anneau de recharge, turquoise quand il est
+    prêt) ;
+  - le nom du niveau dans une pastille en haut à gauche, les messages en pastilles sous le panneau ;
+  - la mini-carte dans le même panneau.
+- **Écrans des niveaux, de pause et de fin** dans le même style.
+  - Niveaux : cartes avec bandeau terracotta ; la carte choisie se soulève, avec un liseré turquoise.
+  - Fin : détail du score avec icônes, étoiles dorées.
+- **Panneau des sliders caché au départ** (`class="hidden"` dans le HTML, pour que le canevas prenne
+  toute la largeur dès le `setup`). `H` l'affiche.
+- **`Sound`**, Web Audio, sans fichier :
+  - les sons : cri (« Hé-ho », deux notes glissées), chameau perdu (blatèrement grave avec vibrato),
+    pillard qui passe en chasse (galop sourd), chameau volé (deux notes dissonantes qui tombent),
+    victoire (arpège majeur), défaite (descente mineure) ;
+  - vent continu : bruit filtré, avec un filtre et un volume qui ondulent ;
+  - le contexte audio est créé au premier clic ou à la première touche, comme l'exige le
+    navigateur ; sans Web Audio, rien ne se passe ;
+  - aucun son pendant la démo (seulement en partie) ; un blatèrement par seconde au plus ;
+  - **`M`** coupe ou rétablit le son, partout, avec mémorisation (localStorage avec try/catch) ;
+    haut-parleur barré en bas à gauche.
+- **Touche du choix de niveau** : `M` en pause et en fin devient **`N`**, puisque `M` sert au son.
+  HUD, panneau, écrans et CLAUDE.md sont à jour.
+- **Poussière (`Dust`)** :
+  - quand ils courent (plus de 70 % de leur vitesse max), les chameaux laissent une bouffée sous les
+    pattes arrière ; les chameaux volés et les chevaux au galop aussi ;
+  - les bouffées ne bougent pas (ce ne sont donc pas des Vehicle), elles grossissent et s'effacent ;
+  - réserve fixe de 220 bouffées réutilisées en anneau : aucune allocation par frame.
+- **Tremblement de l'écran** au vol d'un chameau : 28 frames, de 9 px au départ, en s'amortissant. Le
+  dessin du monde est décalé, la caméra (Vehicle) ne bouge pas.
+
+### Vérifications (Chrome sans interface)
+- Pilote automatique après la passe : 9 parties sur 9 gagnées, aucune erreur JS.
+  - Niveaux 1 à 3 inchangés (24 / 37 / 30 s, tous les chameaux).
+  - Niveau 4 : 11/12 ; niveau 5 : 12 à 13/14.
+- Sons : contexte « running », les 6 sons joués sans erreur, `M` coupe et rétablit.
+- Parcours au clavier sans erreur : titre → Entrée → niveaux → 1 → partie (tutoriel à la 1re partie
+  seulement) → P → N → fin → N ; niveau 5 en debug dessiné.
+- Captures relues : titre, niveaux, HUD, vol avec tremblement, pause, victoire. Corrigés en route : les
+  bandes du dégradé du titre, le texte du titre qui passait sur la démo, le texte du cri qui
+  débordait du HUD.
+- Poussière : jusqu'à 10 bouffées en même temps au seuil de 80 %, d'où le passage à 70 %.
+
+### Limites
+- Les sons n'ont été vérifiés qu'en l'absence d'erreur, pas à l'oreille : volumes et timbres à
+  ajuster en jouant (`Sound.VOLUME`, gains dans chaque méthode).
+- La poussière reste discrète quand la file marche au pas : elle se voit surtout quand un chameau
+  rattrape, revient ou est volé.
+- La bulle du tutoriel et la boussole gardent leur style d'avant (proche, mais pas `Theme`).
+- Sans réseau, les polices Google ne se chargent pas : le texte passe en police de repli.
+
+### Tester
+1. Écran titre : la démo derrière, « Cliquer pour jouer ». Un clic lance le vent.
+2. Jouer : crier (son et anneau du cri), casser la file (blatèrement), niveau 4 ou 5 près d'un camp
+   (galop, puis vol : tremblement et deux notes).
+3. `M` partout : haut-parleur barré, silence ; le choix est gardé au rechargement.
+4. `H` : le panneau des sliders apparaît.
+5. Victoire et défaite : écrans, étoiles, sons.

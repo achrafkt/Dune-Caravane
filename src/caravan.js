@@ -36,6 +36,7 @@ class Caravan {
     this.camels = [];
     this.raiders = [];         // pillards du niveau (les chameaux les évitent), fixé par Game
     this.stolen = 0;           // chameaux volés par les pillards
+    this.breaks = 0;           // ruptures depuis le début (lu par Game : son)
     this.captives = [];        // chameaux volés, encore en route vers le camp
     this._slot = createVector();
     this.maxLag = 0;           // retard max d'un chameau en file sur sa place (px)
@@ -143,6 +144,7 @@ class Caravan {
 
   _detach(i, params) {
     const camel = this.members.splice(i, 1)[0];
+    this.breaks++;
     // Il était sur la piste, à sa place de rang i : c'est le dernier point qu'il a vu
     camel.startLost(this.trail, this.trail.absOfS((i + 1) * params.followDist));
     if (this.callWindow > 0) camel.startReturn(false); // le cri porte encore

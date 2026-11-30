@@ -5,8 +5,9 @@
 //               derrière : AutoPilot conduit la caravane du niveau 1
 //   'niveaux' → choix du niveau            (clic / 1–5 / Entrée → 'jeu')
 //   'jeu'     → partie en cours            (P / Échap → 'pause' ; fin → 'fin')
-//   'pause'   → simulation figée           (P / Échap → 'jeu' ; R ; M → 'niveaux')
-//   'fin'     → victoire ou défaite        (Entrée → suivant ; R ; M → 'niveaux')
+//   'pause'   → simulation figée           (P / Échap → 'jeu' ; R ; N → 'niveaux')
+//   'fin'     → victoire ou défaite        (Entrée → suivant ; R ; N → 'niveaux')
+// (M coupe le son dans tous les états : voir sketch.js et Sound)
 //
 // Une partie : le guide mène la caravane de la ville A à la ville B.
 //   Victoire : le guide entre dans la cour de B avec au moins un chameau en file.
@@ -23,6 +24,10 @@
 // Le meilleur score (et les étoiles) de chaque niveau est gardé dans
 // localStorage (lecture et écriture protégées : le jeu marche sans).
 //
+// Interface : styles communs dans Theme. Sons (Sound) seulement en partie
+// (pas pendant la démo). Effets : poussière (Dust) et tremblement de l'écran
+// quand un pillard vole un chameau (décalage du dessin, la caméra ne bouge pas).
+//
 // Game possède le monde du niveau (carte, guide, caravane, caméra) et dessine
 // tout : le monde en coordonnées MONDE (entre camera.apply et pop), le HUD et
 // les écrans en coordonnées ÉCRAN.
@@ -34,9 +39,17 @@ class Game {
   static NO_CAMEL_LIMIT = 10;   // s sans aucun chameau en file avant la défaite
   static STORAGE_KEY = 'duneCaravan.best.v1';
 
-  constructor(params, ui) {
+  static SHAKE_FRAMES = 28;      // durée du tremblement après un vol
+  static SHAKE_AMP = 9;         // amplitude au départ (px écran)
+
+  constructor(params, ui, sound) {
     this.params = params;
     this.ui = ui;
+    this.sound = sound;
+    this.dust = new Dust();
+    this.shake = 0;               // frames de tremblement restantes
+    this._lastBreaks = 0;         // ruptures déjà sonorisées
+    this._lostSoundFrame = -1000;
     this.state = 'titre';
     this.debug = false;
     this.levelIndex = 0;
@@ -67,6 +80,7 @@ class Game {
     // Cartes cliquables de l'écran des niveaux (positions calculées au dessin)
     this.cards = Levels.LIST.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
     this.vignette = null;
+    this.titleShade = null;       // dégradé de l'écran titre (pré-rendu)
     this.buildVignette();
     this.loadLevel(0); // le niveau 1 sert de décor aux menus et de démo
     this.startDemo();
@@ -154,6 +168,9 @@ class Game {
     this.caravan = new Caravan(this.guide, this.level.camels, this.params);
     this.raiders = this.camps.map((c, i) => new Raider(c.x, c.y, i + 1));
     this.caravan.raiders = this.raiders;
+    this.dust.clear();
+    this.shake = 0;
+    this._lastBreaks = 0;
     this.timeLeft = this.level.time;
     this.noCamelTime = 0;
     this.cryFrame = -1000;
@@ -200,6 +217,8 @@ class Game {
       this.best[this.level.id] = { score: Math.max(prev.score, score), stars: Math.max(prev.stars, stars) };
       Game.saveBest(this.best);
     }
+    if (win) this.sound.victory();
+    else this.sound.defeat();
     this.result = { win, reason, arrived, total, bonus, score, stars, best: Math.max(prev.score, score), newBest,
       stolen: this.caravan.stolen };
     this.state = 'fin';
@@ -228,7 +247,29 @@ class Game {
       if (k > 0) r.applyForce(r.friction(k));
       r.collide(obstacles);
       r.update();
-      if (r.stolen) this.say('Un pillard a volé un chameau !');
+      if (r.stolen) {
+        this.say('Un pillard a volé un chameau !');
+        if (this.state === 'jeu') {
+          this.sound.stolen();
+          this.shake = Game.SHAKE_FRAMES;
+        }
+      }
+      if (r.alerted && this.state === 'jeu') this.sound.raider();
+    }
+    // Poussière : chameaux qui courent, chevaux au galop
+    const d = this.dust;
+    for (const c of this.caravan.camels) d.emitFrom(c, p.camelMaxSpeed * 0.7, 7, c.id);
+    for (const c of this.caravan.captives) d.emitFrom(c, p.camelMaxSpeed * 0.7, 6, c.id);
+    for (const r of this.raiders) d.emitFrom(r, 2.8, 5, r.id);
+    d.update();
+    if (this.shake > 0) this.shake--;
+    // Un chameau vient de se perdre : blatèrement (au plus un par seconde)
+    if (this.caravan.breaks > this._lastBreaks) {
+      this._lastBreaks = this.caravan.breaks;
+      if (this.state === 'jeu' && frameCount - this._lostSoundFrame > 60) {
+        this.sound.lost();
+        this._lostSoundFrame = frameCount;
+      }
     }
     this.camera.follow(this.guide.pos, this.desert);
     this.camera.update();
@@ -336,12 +377,12 @@ class Game {
       case 'pause':
         if (k === 'p' || esc) this.state = 'jeu';
         else if (k === 'r') this.startLevel(this.levelIndex);
-        else if (k === 'm') this.state = 'niveaux';
+        else if (k === 'n') this.state = 'niveaux';
         break;
       case 'fin':
         if (enter) this.continueAfterEnd();
         else if (k === 'r') this.startLevel(this.levelIndex);
-        else if (k === 'm' || esc) this.state = 'niveaux';
+        else if (k === 'n' || esc) this.state = 'niveaux';
         break;
     }
   }
@@ -366,6 +407,7 @@ class Game {
       return;
     }
     this.cryFrame = frameCount;
+    if (this.state === 'jeu') this.sound.cry();
     const n = this.caravan.call();
     if (n === 0) this.cryMessage = this.caravan.lost.length ? 'Ils arrivent déjà…' : 'Toute la caravane est là.';
     else this.cryMessage = n === 1 ? 'Hé ho ! 1 chameau revient.' : `Hé ho ! ${n} chameaux reviennent.`;
@@ -409,6 +451,20 @@ class Game {
     grad.addColorStop(1, 'rgba(120, 60, 80, 0.35)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
+    // Écran titre : sombre en haut et en bas, voile plus dense derrière le texte
+    if (this.titleShade) this.titleShade.remove();
+    this.titleShade = createGraphics(w, h);
+    this.titleShade.pixelDensity(1);
+    const tctx = this.titleShade.drawingContext;
+    const tg = tctx.createLinearGradient(0, 0, 0, h);
+    tg.addColorStop(0, 'rgba(30, 18, 10, 0.8)');
+    tg.addColorStop(0.1, 'rgba(30, 18, 10, 0.45)');
+    tg.addColorStop(0.2, 'rgba(30, 18, 10, 0.6)');
+    tg.addColorStop(0.42, 'rgba(30, 18, 10, 0.6)');
+    tg.addColorStop(0.6, 'rgba(30, 18, 10, 0.25)');
+    tg.addColorStop(1, 'rgba(30, 18, 10, 0.8)');
+    tctx.fillStyle = tg;
+    tctx.fillRect(0, 0, w, h);
   }
 
   // ---------------------------------------------------------------------------
@@ -419,10 +475,16 @@ class Game {
     // Monde (coordonnées monde)
     background(SAND);
     push();
+    if (this.shake > 0) {
+      // Tremblement : simple décalage du dessin, qui s'amortit
+      const a = (Game.SHAKE_AMP * this.shake) / Game.SHAKE_FRAMES;
+      translate(random(-a, a), random(-a, a));
+    }
     this.camera.apply();
     this.desert.show(this.camera);
     if (this.debug) this.desert.showDebug(this.camera);
     for (const c of this.camps) Raider.showCamp(c);
+    this.dust.show();
     this.caravan.show();
     for (const r of this.raiders) r.show();
     this.guide.show();
@@ -482,8 +544,7 @@ class Game {
     const cam = this.camera;
     push();
     noStroke();
-    fill(59, 42, 26, 200);
-    rect(x0 - 4, y0 - 4, mw + 8, mh + 8, 6);
+    Theme.panel(x0 - 5, y0 - 5, mw + 10, mh + 10, 210);
     image(mini, x0, y0);
     noFill();
     stroke(243, 230, 204, 200);
@@ -509,158 +570,177 @@ class Game {
     pop();
   }
 
+  // HUD : un panneau arrondi en haut au centre (chrono · chameaux · cri),
+  // le nom du niveau en haut à gauche, les messages sous le panneau
   _drawHud() {
+    const T = Theme;
     const inFile = this.caravan.members.length;
+    const raiders = this.raiders.length > 0;
     push();
-    // Niveau et chameaux (haut gauche)
-    noStroke();
-    fill(59, 42, 26, 210);
-    const hudW = this.raiders.length > 0 ? 340 : 290;
-    rect(10, 10, hudW, this.debug ? 64 : 48, 6);
-    fill(243, 230, 204);
-    textAlign(LEFT, CENTER);
-    textSize(13);
+
+    // Nom du niveau (haut gauche)
+    const name = `Niveau ${this.level.id} · ${this.level.name}`;
+    textFont(T.FONT_TEXT);
     textStyle(BOLD);
-    text(`Niveau ${this.level.id} · ${this.level.name}`, 20, 24);
-    textStyle(NORMAL);
-    textSize(14);
-    const stolen = this.raiders.length > 0 ? ` · Volés : ${this.caravan.stolen}` : '';
-    text(`En file : ${inFile} / ${this.level.camels} · Perdus : ${this.caravan.lost.length}${stolen}`, 20, 44);
-    // Cri : prêt, ou secondes avant le prochain
-    const wait = this.cryWait();
-    textAlign(RIGHT, CENTER);
-    textSize(12);
-    if (wait > 0) fill(200, 170, 130);
-    else fill(150, 210, 120);
-    text(wait > 0 ? `Cri : ${Math.ceil(wait / 60)} s` : 'Cri prêt', hudW, 44);
-    textAlign(LEFT, CENTER);
-    textSize(14);
-    fill(243, 230, 204);
+    textSize(13);
+    const nw = textWidth(name) + 24;
+    T.panel(12, 12, nw, 30, 190);
+    T.text(name, 24, 27, 13, T.CREAM, LEFT, true);
     if (this.debug) {
       const base = this.params.camelMaxSpeed * this.params.guideSpeedRatio;
       const pace = Math.round((100 * this.guide.maxSpeed) / base);
-      text(`Mode debug (D) · allure du guide ${pace} %`, 20, 62);
+      T.text(`Debug (D) · allure du guide ${pace} %`, 16, 56, 12, T.DARK, LEFT, true);
     }
 
-    // Chrono (haut centre)
+    // Panneau principal : trois cases
+    const cw = 150;
+    const pw = cw * 3;
+    const px = width / 2 - pw / 2;
+    const py = 10;
+    const ph = 58;
+    T.panel(px, py, pw, ph, 205);
+    T.stroke(T.OCHRE, 90);
+    strokeWeight(1);
+    line(px + cw, py + 10, px + cw, py + ph - 10);
+    line(px + cw * 2, py + 10, px + cw * 2, py + ph - 10);
+
+    // 1. Chrono
     const t = Math.ceil(this.timeLeft);
-    const label = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-    fill(59, 42, 26, 210);
-    rect(width / 2 - 52, 10, 104, 38, 6);
-    if (t <= 20 && frameCount % 60 < 40) fill(240, 110, 80);
-    else fill(243, 230, 204);
-    textAlign(CENTER, CENTER);
-    textStyle(BOLD);
-    textSize(24);
-    text(label, width / 2, 30);
+    const urgent = t <= 20;
+    const blink = urgent && frameCount % 60 < 30;
+    T.iconTime(px + 30, py + ph / 2, 22, urgent ? T.TERRA : T.CREAM);
+    T.text(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, px + 54, py + 26, 24,
+      blink ? T.TERRA : T.CREAM, LEFT, true);
+    T.text('temps', px + 55, py + 46, 11, T.MUTED, LEFT);
 
-    // Sprint en cours
-    let y = 64;
+    // 2. Chameaux en file (+ perdus, volés)
+    const x2 = px + cw;
+    T.iconCamel(x2 + 28, py + ph / 2 - 2, 30, inFile === 0 ? T.TERRA : T.CREAM);
+    T.text(`${inFile}/${this.level.camels}`, x2 + 54, py + 26, 24, T.CREAM, LEFT, true);
+    let sub = `perdus ${this.caravan.lost.length}`;
+    if (raiders) sub += ` · volés ${this.caravan.stolen}`;
+    T.text(sub, x2 + 55, py + 46, 11, this.caravan.lost.length > 0 ? T.SAND : T.MUTED, LEFT);
+
+    // 3. Cri
+    const x3 = px + cw * 2;
+    const wait = this.cryWait();
+    const total = this.params.cryCooldown * 60;
+    const ready = wait === 0;
+    T.iconCry(x3 + 30, py + ph / 2, 26, 1 - wait / total, ready);
+    T.text(ready ? 'Cri prêt' : `Cri ${Math.ceil(wait / 60)} s`, x3 + 58, py + 24, 17, ready ? T.TURQ : T.SAND, LEFT, true);
+    T.text(ready ? 'clic' : 'recharge', x3 + 58, py + 44, 11, T.MUTED, LEFT);
+
+    // Sous le panneau : sprint, alerte, messages
+    let y = py + ph + 20;
     if (this.sprinting) {
-      fill(240, 150, 60);
-      rect(width / 2 - 40, 52, 80, 20, 10);
-      fill(59, 42, 26);
-      textSize(12);
-      text('SPRINT', width / 2, 62);
-      y = 86;
+      noStroke();
+      T.fill(T.OCHRE);
+      rect(width / 2 - 42, y - 11, 84, 22, 11);
+      T.text('SPRINT', width / 2, y, 12, T.DARK, CENTER, true);
+      y += 28;
     }
-
-    // Alerte : plus aucun chameau en file
-    textSize(15);
     if (inFile === 0 && this.noCamelTime > 0) {
-      fill(150, 30, 20);
-      text(`Aucun chameau en file ! Défaite dans ${Math.ceil(Game.NO_CAMEL_LIMIT - this.noCamelTime)} s`, width / 2, y);
-      y += 22;
+      this._pill(`Aucun chameau en file ! Défaite dans ${Math.ceil(Game.NO_CAMEL_LIMIT - this.noCamelTime)} s`, y, T.TERRA);
+      y += 30;
     }
-    textStyle(NORMAL);
     if (frameCount - this.cryFrame < 90) {
-      fill(120, 40, 30);
-      text(this.cryMessage, width / 2, y);
-      y += 22;
+      this._pill(this.cryMessage, y, T.TURQ);
+      y += 30;
     }
-    if (frameCount - this.noticeFrame < 90) {
-      fill(120, 40, 30);
-      text(this.notice, width / 2, y);
-    }
+    if (frameCount - this.noticeFrame < 90) this._pill(this.notice, y, T.SAND);
 
-    // Aide (bas gauche)
-    textAlign(LEFT, BOTTOM);
-    textSize(12);
-    fill(59, 42, 26, 190);
-    text('Clic : cri · Maj : sprint · P : pause · R : recommencer · molette : zoom', 12, height - 10);
+    // Son (bas gauche) et aide
+    this._drawSoundIcon();
+    T.text('Clic : cri · Maj : sprint · P : pause · R : recommencer · M : son · molette : zoom',
+      42, height - 16, 12, T.DARK, LEFT, true, 210);
     pop();
   }
 
-  // Voile sombre + panneau central ; retourne le haut du panneau
-  _panel(w, h) {
+  // Message en pastille centrée (fond brun, texte coloré)
+  _pill(msg, y, c) {
+    push();
+    textFont(Theme.FONT_TEXT);
+    textStyle(BOLD);
+    textSize(14);
+    const w = textWidth(msg) + 28;
     noStroke();
-    fill(30, 20, 12, 150);
-    rect(0, 0, width, height);
+    Theme.fill(Theme.DARK, 200);
+    rect(width / 2 - w / 2, y - 13, w, 26, 13);
+    pop();
+    Theme.text(msg, width / 2, y, 14, c, CENTER, true);
+  }
+
+  // Haut-parleur en bas à gauche (touche M)
+  _drawSoundIcon() {
+    push();
+    noStroke();
+    Theme.fill(Theme.DARK, 190);
+    circle(22, height - 16, 26);
+    Theme.iconSound(22, height - 16, 18, this.sound.muted);
+    pop();
+  }
+
+  // Grand panneau centré (menus) ; retourne le haut du panneau
+  _panel(w, h) {
     const x = (width - w) / 2;
     const y = (height - h) / 2;
-    fill(59, 42, 26, 235);
-    stroke(240, 180, 92);
-    strokeWeight(2);
-    rect(x, y, w, h, 10);
-    noStroke();
+    Theme.panel(x, y, w, h, 235);
     return y;
   }
 
-  _drawStars(n, x, y, size) {
-    textAlign(CENTER, CENTER);
-    textSize(size);
-    for (let i = 0; i < 3; i++) {
-      if (i < n) fill(240, 186, 70);
-      else fill(120, 96, 72);
-      text('★', x + (i - 1) * size * 1.1, y);
-    }
-  }
-
+  // Écran titre : la démo tourne derrière, assombrie en haut et en bas
   _drawTitle() {
+    const T = Theme;
     push();
-    const y = this._panel(Math.min(560, width - 40), 300);
-    textAlign(CENTER, CENTER);
-    fill(240, 180, 92);
+    image(this.titleShade, 0, 0, width, height);
+    const cy = height * 0.25;
+    const big = Math.min(96, width / 8);
+    T.title('Dune Caravan', width / 2, cy, big);
+    // Filet décoratif sous le titre : deux traits ocre, un losange turquoise
+    const ly = cy + big * 0.62;
+    const lw = Math.min(260, width * 0.3);
+    T.stroke(T.OCHRE, 220);
+    strokeWeight(2);
+    line(width / 2 - lw, ly, width / 2 - 14, ly);
+    line(width / 2 + 14, ly, width / 2 + lw, ly);
+    noStroke();
+    T.fill(T.TURQ);
+    quad(width / 2, ly - 7, width / 2 + 7, ly, width / 2, ly + 7, width / 2 - 7, ly);
+    T.text('Mène ta caravane de chameaux de la ville A à la ville B', width / 2, ly + 34, 18, T.CREAM, CENTER, true);
+    T.text('La souris guide le chef de caravane · clic : cri pour rappeler les perdus · Maj : sprint',
+      width / 2, ly + 62, 14, T.SAND, CENTER);
+    // Appel à l'action qui respire
+    const a = 170 + 85 * Math.sin(frameCount * 0.08);
+    const by = height * 0.72;
+    textFont(T.FONT_TEXT);
     textStyle(BOLD);
-    textSize(44);
-    text('Dune Caravan', width / 2, y + 60);
-    fill(243, 230, 204);
-    textStyle(NORMAL);
-    textSize(16);
-    text('Mène ta caravane de la ville A à la ville B.', width / 2, y + 115);
-    textSize(13);
-    text('La souris guide le chef de caravane. Va trop vite et la file casse :\n' +
-      'clique pour crier et rappeler les chameaux perdus.\n' +
-      'Maj : sprint (plus vite, mais la file ne suit plus).\n' +
-      'Seuls les chameaux en file à l\'arrivée comptent.', width / 2, y + 172);
-    fill(240, 180, 92);
-    textStyle(BOLD);
-    textSize(16);
-    if (frameCount % 70 < 50) text('Clic ou Entrée pour choisir un niveau', width / 2, y + 252);
+    textSize(20);
+    const bw = textWidth('Cliquer pour jouer') + 56;
+    T.fill(T.TURQ, a * 0.35);
+    T.stroke(T.TURQ, a);
+    strokeWeight(2);
+    rect(width / 2 - bw / 2, by - 24, bw, 48, 24);
+    T.text('Cliquer pour jouer', width / 2, by, 20, T.CREAM, CENTER, true);
+    this._drawSoundIcon();
+    T.text('M : son', 42, height - 16, 12, T.CREAM, LEFT, true, 200);
     pop();
   }
 
   _drawLevels() {
+    const T = Theme;
     push();
-    noStroke();
-    fill(30, 20, 12, 160);
-    rect(0, 0, width, height);
-    textAlign(CENTER, CENTER);
-    fill(240, 180, 92);
-    textStyle(BOLD);
-    textSize(30);
-    text('Choisis un niveau', width / 2, 60);
-    fill(243, 230, 204);
-    textStyle(NORMAL);
-    textSize(14);
-    text(`Étoiles : ${this.totalStars()} / ${Levels.count * 3}${this.debug ? '  (debug : tout est ouvert)' : ''}`, width / 2, 92);
+    T.veil(170);
+    T.title('Choisis un niveau', width / 2, 62, Math.min(40, width / 16));
+    T.star(width / 2 - 70, 104, 9, true);
+    T.text(`${this.totalStars()} / ${Levels.count * 3}${this.debug ? '   (debug : tout est ouvert)' : ''}`,
+      width / 2 - 54, 104, 15, T.CREAM, LEFT, true);
 
     const n = Levels.count;
     const gap = 16;
-    const cw = Math.min(190, (width - 40 - gap * (n - 1)) / n);
-    const ch = 240;
+    const cw = Math.min(196, (width - 40 - gap * (n - 1)) / n);
+    const ch = 250;
     const x0 = (width - (cw * n + gap * (n - 1))) / 2;
-    const y0 = Math.max(100, height / 2 - ch / 2);
+    const y0 = Math.max(130, height / 2 - ch / 2);
     for (let i = 0; i < n; i++) {
       const lv = Levels.get(i);
       const c = this.cards[i];
@@ -670,142 +750,112 @@ class Game {
       c.h = ch;
       const hover = mouseX > c.x && mouseX < c.x + c.w && mouseY > c.y && mouseY < c.y + c.h;
       if (hover) this.selected = i;
+      const sel = i === this.selected;
       const open = this.isUnlocked(i);
-      if (!open) {
-        // Carte verrouillée : grisée, cadenas et étoiles requises
-        fill(45, 34, 24, 235);
-        if (i === this.selected) { stroke(150, 120, 90); strokeWeight(3); }
-        else { stroke(90, 70, 50); strokeWeight(1.5); }
-        rect(c.x, c.y, c.w, c.h, 10);
-        const cx = c.x + cw / 2;
-        noStroke();
-        fill(150, 125, 95);
-        textStyle(BOLD);
-        textSize(20);
-        text(`Niveau ${lv.id}`, cx, c.y + 28);
-        // Cadenas
+      const cx = c.x + cw / 2;
+      const cy = c.y + (sel ? -6 : 0); // la carte choisie se soulève
+      T.panel(c.x, cy, cw, ch, open ? 235 : 200, sel ? T.TURQ : open ? T.OCHRE : T.MUTED);
+      if (sel) {
         noFill();
-        stroke(150, 125, 95);
+        T.stroke(T.TURQ, 120);
         strokeWeight(4);
-        arc(cx, c.y + 92, 30, 34, PI, TWO_PI);
+        rect(c.x - 3, cy - 3, cw + 6, ch + 6, 16);
+      }
+      // Bandeau du numéro
+      noStroke();
+      T.fill(open ? T.TERRA : T.MUTED, open ? 230 : 120);
+      rect(c.x, cy, cw, 44, 14, 14, 0, 0);
+      T.title(`Niveau ${lv.id}`, cx, cy + 22, 20, open ? T.CREAM : T.DARK);
+      if (!open) {
+        // Verrouillé : cadenas et étoiles requises
+        noFill();
+        T.stroke(T.MUTED);
+        strokeWeight(4);
+        arc(cx, cy + 100, 30, 34, PI, TWO_PI);
         noStroke();
-        fill(150, 125, 95);
-        rect(cx - 22, c.y + 92, 44, 36, 5);
-        fill(45, 34, 24);
-        circle(cx, c.y + 106, 8);
-        rect(cx - 2, c.y + 106, 4, 12);
-        fill(200, 170, 130);
-        textStyle(NORMAL);
-        textSize(13);
-        text(`${lv.unlockStars} ★ requises`, cx, c.y + 156);
-        textSize(12);
-        text(`(tu en as ${this.totalStars()})`, cx, c.y + 176);
+        T.fill(T.MUTED);
+        rect(cx - 22, cy + 100, 44, 36, 5);
+        T.fill(T.DARK);
+        circle(cx, cy + 114, 8);
+        rect(cx - 2, cy + 114, 4, 12);
+        T.star(cx - 40, cy + 168, 8, true);
+        T.text(`${lv.unlockStars} requises`, cx - 28, cy + 168, 13, T.SAND, LEFT, true);
+        T.text(`(tu en as ${this.totalStars()})`, cx, cy + 192, 12, T.MUTED);
         continue;
       }
-      fill(59, 42, 26, 235);
-      if (i === this.selected) { stroke(240, 180, 92); strokeWeight(3); }
-      else { stroke(120, 90, 60); strokeWeight(1.5); }
-      rect(c.x, c.y, c.w, c.h, 10);
-      noStroke();
-      const cx = c.x + cw / 2;
-      fill(240, 180, 92);
-      textStyle(BOLD);
-      textSize(20);
-      text(`Niveau ${lv.id}`, cx, c.y + 28);
-      fill(243, 230, 204);
-      textStyle(NORMAL);
-      textSize(13);
-      textAlign(CENTER, TOP);
-      text(lv.name, c.x + 8, c.y + 48, cw - 16, 40);
-      textAlign(CENTER, CENTER);
-      textSize(12);
+      T.text(lv.name, cx, cy + 62, 14, T.GOLD, CENTER, true);
       const m = Math.floor(lv.time / 60);
-      text(`${lv.camels} chameaux · ${m}:${String(lv.time % 60).padStart(2, '0')}`, cx, c.y + 100);
-      text(`${lv.walls} murs · ${lv.canyons + lv.forks} canyons · ${lv.deadEnds} impasses`, cx, c.y + 117);
-      text(`Aide du guide : ${Math.round(lv.assistGuide * 100)} %`, cx, c.y + 134);
-      text(lv.autoReturn >= 0 ? `Perdus : retour seul en ${lv.autoReturn} s` : 'Perdus : jamais seuls', cx, c.y + 151);
+      T.text(`${lv.camels} chameaux · ${m}:${String(lv.time % 60).padStart(2, '0')}`, cx, cy + 90, 12, T.CREAM);
+      T.text(`${lv.walls} murs · ${lv.canyons + lv.forks} canyons · ${lv.deadEnds} impasses`, cx, cy + 108, 12, T.CREAM);
+      T.text(`Aide du guide : ${Math.round(lv.assistGuide * 100)} %`, cx, cy + 126, 12, T.CREAM);
+      T.text(lv.autoReturn >= 0 ? `Perdus : retour seul en ${lv.autoReturn} s` : 'Perdus : jamais seuls', cx, cy + 144, 12, T.CREAM);
       const nr = lv.hazards ? lv.hazards.raiders || 0 : 0;
-      if (nr > 0) {
-        fill(240, 140, 100);
-        textStyle(BOLD);
-        text(`${nr} pillards à cheval`, cx, c.y + 169);
-        textStyle(NORMAL);
-      }
+      if (nr > 0) T.text(`${nr} pillards à cheval`, cx, cy + 164, 12, T.TERRA, CENTER, true);
       const best = this.best[lv.id];
-      this._drawStars(best ? best.stars : 0, cx, c.y + 194, 22);
-      fill(243, 230, 204);
-      textSize(12);
-      text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, c.y + 222);
+      T.stars(best ? best.stars : 0, cx, cy + 198, 11);
+      T.text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, cy + 228, 12, T.MUTED);
     }
-    fill(243, 230, 204);
-    textSize(13);
-    text('Clic ou touches 1 à 5 pour jouer · ← → puis Entrée · Échap : titre', width / 2, y0 + ch + 36);
+    T.text('Clic ou touches 1 à 5 pour jouer · ← → puis Entrée · Échap : titre', width / 2, y0 + ch + 36, 13, T.CREAM, CENTER, true);
     if (frameCount - this.lockFrame < 150) {
-      fill(240, 140, 100);
-      textStyle(BOLD);
-      text(this.lockMessage, width / 2, y0 + ch + 62);
+      T.text(this.lockMessage, width / 2, y0 + ch + 62, 14, T.TERRA, CENTER, true);
     }
+    this._drawSoundIcon();
     pop();
   }
 
   _drawPause() {
+    const T = Theme;
     push();
-    const y = this._panel(Math.min(420, width - 40), 170);
-    textAlign(CENTER, CENTER);
-    fill(240, 180, 92);
-    textStyle(BOLD);
-    textSize(32);
-    text('Pause', width / 2, y + 50);
-    fill(243, 230, 204);
-    textStyle(NORMAL);
-    textSize(14);
-    text('P ou Échap : reprendre\nR : recommencer le niveau · M : choix du niveau', width / 2, y + 115);
+    T.veil(150);
+    const y = this._panel(Math.min(440, width - 40), 200);
+    T.title('Pause', width / 2, y + 52, 38);
+    T.text('P ou Échap : reprendre', width / 2, y + 106, 15, T.TURQ, CENTER, true);
+    T.text('R : recommencer le niveau · N : choix du niveau', width / 2, y + 134, 14, T.CREAM);
+    T.text('M : son', width / 2, y + 160, 13, T.MUTED);
+    this._drawSoundIcon();
     pop();
   }
 
   _drawEnd() {
+    const T = Theme;
     const r = this.result;
     push();
-    const y = this._panel(Math.min(460, width - 40), r.win ? 350 : 220);
-    textAlign(CENTER, CENTER);
-    if (r.win) fill(240, 180, 92);
-    else fill(230, 110, 80);
-    textStyle(BOLD);
-    textSize(36);
-    text(r.win ? 'Victoire !' : 'Défaite', width / 2, y + 45);
-    fill(243, 230, 204);
-    textStyle(NORMAL);
-    textSize(15);
-    let reason = r.reason;
-    if (r.stolen > 0) reason += `
-${r.stolen === 1 ? '1 chameau volé' : r.stolen + ' chameaux volés'} par les pillards.`;
-    text(reason, width / 2, y + 85);
-    let yy = y + 125;
+    T.veil(160);
+    const h = r.win ? 414 : 240;
+    const y = this._panel(Math.min(480, width - 40), h);
+    T.title(r.win ? 'Victoire !' : 'Défaite', width / 2, y + 50, 42, r.win ? T.GOLD : T.TERRA);
+    T.text(r.reason, width / 2, y + 96, 15, T.CREAM, CENTER, true);
+    let yy = y + 120;
+    if (r.stolen > 0) {
+      T.text(`${r.stolen === 1 ? '1 chameau volé' : r.stolen + ' chameaux volés'} par les pillards`, width / 2, yy, 13, T.TERRA, CENTER, true);
+    }
+    yy += 30;
     if (r.win) {
-      textSize(14);
-      text(`Chameaux arrivés en file : ${r.arrived} / ${r.total}  (+${r.arrived * Game.CAMEL_POINTS})`, width / 2, yy);
-      text(`Bonus de temps : +${r.bonus}`, width / 2, yy + 22);
-      textStyle(BOLD);
-      textSize(20);
-      text(`Score : ${r.score}`, width / 2, yy + 55);
-      this._drawStars(r.stars, width / 2, yy + 98, 34);
-      fill(243, 230, 204);
-      textStyle(NORMAL);
-      textSize(13);
-      text(r.newBest ? 'Nouveau record !' : `Record : ${r.best}`, width / 2, yy + 136);
-      yy += 170;
+      T.iconCamel(width / 2 - 150, yy, 22, T.SAND);
+      T.text(`Chameaux arrivés : ${r.arrived} / ${r.total}`, width / 2 - 130, yy, 14, T.CREAM, LEFT);
+      T.text(`+${r.arrived * Game.CAMEL_POINTS}`, width / 2 + 150, yy, 14, T.SAND, RIGHT, true);
+      T.iconTime(width / 2 - 150, yy + 26, 16, T.SAND);
+      T.text('Bonus de temps', width / 2 - 130, yy + 26, 14, T.CREAM, LEFT);
+      T.text(`+${r.bonus}`, width / 2 + 150, yy + 26, 14, T.SAND, RIGHT, true);
+      T.stroke(T.OCHRE, 120);
+      strokeWeight(1);
+      line(width / 2 - 160, yy + 46, width / 2 + 160, yy + 46);
+      T.text(`Score : ${r.score}`, width / 2, yy + 72, 24, T.CREAM, CENTER, true);
+      T.stars(r.stars, width / 2, yy + 120, 20);
+      T.text(r.newBest ? 'Nouveau record !' : `Record : ${r.best}`, width / 2, yy + 158, 13, r.newBest ? T.GOLD : T.MUTED, CENTER, true);
+      yy += 192;
     } else {
       yy += 10;
     }
-    fill(240, 180, 92);
-    textSize(13);
     const next = this.levelIndex + 1;
     const hasNext = r.win && next < Levels.count && this.isUnlocked(next);
-    text(`${hasNext ? 'Entrée : niveau suivant' : 'Entrée : rejouer'} · R : rejouer · M : niveaux`, width / 2, yy);
+    T.text(hasNext ? 'Entrée : niveau suivant' : 'Entrée : rejouer', width / 2, yy, 15, T.TURQ, CENTER, true);
+    T.text('R : rejouer · N : niveaux', width / 2, yy + 24, 13, T.CREAM);
     if (r.win && next < Levels.count && !this.isUnlocked(next)) {
-      fill(200, 170, 130);
-      text(`Niveau ${next + 1} : il faut ${Levels.get(next).unlockStars} ★ (tu en as ${this.totalStars()})`, width / 2, yy + 22);
+      T.text(`Niveau ${next + 1} : il faut ${Levels.get(next).unlockStars} étoiles (tu en as ${this.totalStars()})`,
+        width / 2, yy + 46, 12, T.MUTED);
     }
+    this._drawSoundIcon();
     pop();
   }
 }

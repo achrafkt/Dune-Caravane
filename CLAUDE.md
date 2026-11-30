@@ -58,9 +58,10 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 - Souris : cible du guide · Clic (sur le canevas) : cri, appelle les chameaux perdus
 - Molette (sur le canevas) ou `+` / `-` : zoom de la caméra (0,6 à 2,5 ; départ 1,4)
 - `Maj` maintenu : sprint (+30 % de vitesse, le guide n'attend plus la file)
-- `P` / `Échap` : pause · `R` : recommencer le niveau · `M` (pause, fin) : choix du niveau
+- `P` / `Échap` : pause · `R` : recommencer le niveau · `N` (pause, fin) : choix du niveau
+- `M` : couper / rétablir le son (partout, mémorisé)
 - Écran des niveaux : clic, `1`–`5`, ou `←` `→` puis `Entrée`
-- `D` : debug (ouvre aussi tous les niveaux) · `H` : masquer le panneau
+- `D` : debug (ouvre aussi tous les niveaux) · `H` : afficher le panneau des sliders (caché au départ)
 - Le cri a un délai de récupération de 4 s (`cryCooldown`) ; il fait aussi fuir les pillards
   à moins de `cryRadius` (650 px) du guide
 
@@ -76,7 +77,9 @@ Pillards faits (niveaux 4 et 5, `Raider`) : rôde (wander + arrive au camp), cha
 (pursue du plus vulnérable), vol, fuite (evade du guide) ; les chameaux font evade.
 Le pilote automatique (démo) doit gagner les 5 niveaux : à revérifier après tout
 changement de génération ou de comportement, dans le navigateur (vrai bruit de Perlin).
-À venir (niveaux 6+) : soif et oasis (seek), tempête de sable (force de vent) ; puis sons, passe UI. Mode démo : `AutoPilot` (déjà
+Passe finale faite : interface (`Theme` : palette désert, Cinzel + Nunito, icônes en code),
+sons Web Audio (`Sound`), poussière (`Dust`), tremblement de l'écran au vol.
+À venir (niveaux 6+) : soif et oasis (seek), tempête de sable (force de vent). Mode démo : `AutoPilot` (déjà
 utilisé derrière l'écran titre).
 
 ## Tester

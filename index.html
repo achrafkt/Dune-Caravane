@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dune Caravan</title>
+  <!-- Polices : Cinzel (titres), Nunito (texte) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@400;700;800&display=swap">
   <link rel="stylesheet" href="style.css">
   <!-- p5.js par CDN, version figée -->
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.1/lib/p5.min.js"></script>
@@ -12,16 +16,17 @@
   <!-- Zone de jeu : le canevas p5 y est inséré -->
   <main id="game"></main>
 
-  <!-- Panneau de réglages (touche H pour masquer) -->
-  <aside id="panel">
+  <!-- Panneau de réglages, caché au départ (touche H pour l'afficher) -->
+  <aside id="panel" class="hidden">
     <h1>Dune Caravan</h1>
-    <p class="hint">Réglages — touche <kbd>H</kbd> pour masquer</p>
+    <p class="hint">Réglages — touche <kbd>H</kbd> pour masquer / afficher</p>
     <div id="sliders"></div>
     <p class="hint">
       Clic : appeler les chameaux perdus<br>
       Molette ou <kbd>+</kbd> <kbd>−</kbd> : zoom<br>
       <kbd>Maj</kbd> maintenu : sprint<br>
       <kbd>P</kbd> / <kbd>Échap</kbd> : pause · <kbd>R</kbd> : recommencer<br>
+      <kbd>N</kbd> (pause, fin) : choix du niveau · <kbd>M</kbd> : son<br>
       <kbd>D</kbd> : debug
     </p>
   </aside>
@@ -45,6 +50,9 @@
   <script src="src/autoPilot.js"></script>
   <script src="src/tutorial.js"></script>
   <script src="src/ui.js"></script>
+  <script src="src/theme.js"></script>
+  <script src="src/sound.js"></script>
+  <script src="src/dust.js"></script>
   <script src="src/game.js"></script>
   <script src="src/sketch.js"></script>
 </body>
