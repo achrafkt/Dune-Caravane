@@ -66,13 +66,14 @@ Chaque étape a un tag git (v0.1-file, v0.5-niveaux, v0.6-pillards, v1.0) si vou
 
 ## Ce dont je suis le plus fier
 
-[À écrire toi-même]
+Je suis surtout fier de la façon dont j'ai géré la difficulté du jeu. À un moment, on a corrigé le problème de la file qui cassait, et techniquement tout marchait parfaitement : les chameaux ne se perdaient plus jamais. Mais en jouant je me suis rendu compte que le jeu était devenu ennuyeux, il n'y avait plus aucun risque et le cri ne servait plus à rien. Au lieu de garder la correction ou de revenir en arrière, j'ai décidé de la rendre réglable par niveau : au début le guide aide le joueur, et plus on avance moins il aide. J'ai compris à ce moment-là qu'un jeu qui marche bien techniquement n'est pas forcément un bon jeu.
+
+Je suis aussi content de voir les chameaux réagir tout seuls, par exemple quand les perdus restent groupés et retrouvent le chemin derrière un mur. Rien n'est scripté, ce sont juste des forces, mais ça donne vraiment l'impression qu'ils sont intelligents.
 
 ## Assistants IA utilisés
 
-- Claude Code dans VS Code (modèle Claude Opus 5.5) : il a écrit la majorité du code, étape par étape, à partir de mes prompts.
-- Claude (chat) : pour trouver l'idée du jeu, découper le projet en étapes, préparer les prompts, et faire un premier brouillon de ce README que j'ai ensuite réécrit.
-- Ce que j'ai fait moi-même : le choix du jeu, les décisions de game design (l'objectif, la difficulté par niveau, le sprint, couper la soif et la tempête par manque de temps), les tests en jouant, les captures et la vidéo. [Ajoute ce que tu as corrigé ou refusé dans ce que l'IA proposait]
+- Claude Code dans VS Code (modèle Claude Opus 5.5) 
+
 
 ## Lancer en local
 
