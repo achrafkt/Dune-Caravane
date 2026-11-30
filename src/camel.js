@@ -10,6 +10,9 @@
 //              (cohesion + align + separate) avec un peu de wander, et reste dans
 //              le monde (boundaries). Il se souvient du dernier point de piste
 //              qu'il a VU (ligne de vue libre de rochers).
+//   'volé'   : pris par un pillard. Leader following : arrive vers un point
+//              situé derrière le pillard (son leader), au bout de la longe,
+//              jusqu'au camp, où il disparaît (Caravan.release).
 //   'retour' : après le cri (ou seul, au bout de autoReturn s selon le niveau) :
 //              1. 'rejoindre' : seek vers le point de piste le plus proche qu'il
 //                 voit ; s'il n'en voit aucun, vers le dernier point vu (mémoire) ;
@@ -30,6 +33,7 @@ class Camel extends Vehicle {
   static MEMORY_EVERY = 30;  // perdu : frames entre deux mises à jour de la mémoire
   static REACH = 30;         // distance à laquelle le point de piste visé est atteint (px)
   static PROJECT_WINDOW = 8; // path following : fenêtre de projection (± points de piste)
+  static LEAD_BEHIND = 50; // chameau volé : distance visée derrière le pillard (px)
   static SNOUT = 37; // distance centre → bout du museau (px), le chameau mesure ~65 px
   // Couvertures de selle (rouge, indigo, vert, ocre), une par chameau
   static BLANKETS = [[168, 48, 40], [46, 62, 120], [34, 110, 96], [196, 140, 40]];
@@ -69,6 +73,10 @@ class Camel extends Vehicle {
   }
 
   applyBehaviors(caravan, params, world, obstacles) {
+    if (this.state === 'volé') {
+      this._followRaider(params, obstacles);
+      return;
+    }
     // Paramètres réglables en direct : un perdu erre à mi-vitesse, un chameau
     // qui revient marche à returnSpeed (il hésite, il est fatigué)
     let speed = 1;
@@ -126,6 +134,18 @@ class Camel extends Vehicle {
       if (dSq < bestSq) { raider = r; bestSq = dSq; }
     }
     if (raider) this.applyForce(this.evade(raider, Infinity, 20).mult(params.wEvadeRaider));
+  }
+
+  // Chameau volé : leader following derrière le pillard (this.leader), tiré un
+  // peu plus vite qu'il ne marche, en contournant les rochers
+  _followRaider(params, obstacles) {
+    const r = this.leader;
+    this.maxSpeed = params.camelMaxSpeed * 1.3;
+    this.maxForce = params.camelMaxForce * 1.5;
+    const h = r.heading;
+    this.target.set(r.pos.x - Math.cos(h) * Camel.LEAD_BEHIND, r.pos.y - Math.sin(h) * Camel.LEAD_BEHIND);
+    this.applyForce(this.arrive(this.target, params.slowRadius).mult(params.wArrive));
+    this.applyForce(this.avoid(obstacles, params.avoidLookAhead, params.avoidMargin).mult(params.wAvoid));
   }
 
   // Petit troupeau des perdus : cohesion + align entre perdus, un peu de wander
@@ -228,7 +248,7 @@ class Camel extends Vehicle {
 
   // Corde (légèrement détendue) du museau de ce chameau à son leader
   showRope() {
-    if (this.state !== 'file' || !this.leader) return;
+    if ((this.state !== 'file' && this.state !== 'volé') || !this.leader) return;
     const h = this.heading;
     const ax = this.pos.x + Math.cos(h) * Camel.SNOUT;
     const ay = this.pos.y + Math.sin(h) * Camel.SNOUT;
@@ -393,7 +413,7 @@ class Camel extends Vehicle {
     pop();
 
     // Signe au-dessus de la tête (non pivoté) : ? perdu, ! a entendu le cri
-    if (this.state !== 'file') {
+    if (this.state === 'perdu' || this.state === 'retour') {
       push();
       noStroke();
       fill(120, 40, 30);
@@ -425,7 +445,7 @@ class Camel extends Vehicle {
       drawingContext.setLineDash([]);
     }
 
-    if (this.state === 'file' || (this.state === 'retour' && this.phase === 'piste')) {
+    if (this.state === 'file' || this.state === 'volé' || (this.state === 'retour' && this.phase === 'piste')) {
       // Place dans la file, ou point visé le long de la piste (path following)
       const c = this.state === 'file' ? Camel.DEBUG_FILE : Camel.DEBUG_RETOUR;
       stroke(c);

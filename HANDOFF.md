@@ -677,3 +677,37 @@ Niveaux (`levels.js`) :
 
 ### Suite
 - Soif et oasis (seek), tempête de sable (force de vent), sons, passe UI.
+
+## 2026-11-30 (suite) — Portée du cri réduite, animation du vol
+
+### Fait
+- **`cryRadius` : 1000 → 650 px** (décision de l'auteur). La queue d'une longue file est hors de
+  portée du cri : il faut y penser. Le pilote automatique peut perdre des chameaux au niveau 5, et
+  c'est accepté du moment qu'il gagne.
+- **Animation du vol** : le chameau volé ne disparaît plus d'un coup. Il suit le pillard jusqu'au
+  camp en **leader following**, puis disparaît.
+  - Nouvel état de `Camel` : `'volé'`. Il fait un arrive vers un point situé `Camel.LEAD_BEHIND`
+    (50 px) derrière le pillard et contourne les rochers (avoid, puis collide).
+  - Allure : 1,3 × la vitesse d'un chameau, avec 1,5 × sa maxForce (il est tiré).
+  - Une longe le relie à la croupe du cheval (`Raider.ropeAnchor`).
+  - `Caravan.remove(camel, params, raider)` le met dans `caravan.captives`, qui sont mis à jour et
+    dessinés à part (hors file, hors séparation, jamais ciblés).
+  - `Caravan.release(camel)` le fait disparaître quand le pillard arrive au camp (ou abandonne au
+    bout de 20 s).
+  - S'il fuit après un cri, le pillard emmène le chameau, qui reste perdu.
+  - L'étiquette « butin » est supprimée : on voit le chameau partir.
+
+### Mesures (Chrome sans interface, pilote automatique)
+- **13 parties sur 13 gagnées** : niveaux 1 à 3 une fois chacun, niveaux 4 et 5 cinq fois chacun.
+  - Niveaux 1 à 3 : inchangés.
+  - Niveau 4 : 11/12 chameaux à chaque partie (1 vol), 39–40 s.
+  - Niveau 5 : 11 à 13/14 chameaux (1 à 3 vols), 58–69 s.
+- Aucun chameau captif ne reste en route en fin de partie. Le chameau tenu en longe a été vérifié
+  par capture, avec et sans debug.
+
+### Limites
+- Juste après le vol, quand le cheval fait demi-tour, le chameau passe un instant devant lui avant de
+  se replacer derrière.
+- Au niveau 5, le pilote perd parfois 3 chameaux (un peu plus que les 1 ou 2 acceptés), mais il gagne
+  toujours.
+

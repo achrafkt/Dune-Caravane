@@ -62,7 +62,7 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 - Écran des niveaux : clic, `1`–`5`, ou `←` `→` puis `Entrée`
 - `D` : debug (ouvre aussi tous les niveaux) · `H` : masquer le panneau
 - Le cri a un délai de récupération de 4 s (`cryCooldown`) ; il fait aussi fuir les pillards
-  à moins de `cryRadius` (1000 px) du guide
+  à moins de `cryRadius` (650 px) du guide
 
 ## Vision (feuille de route)
 

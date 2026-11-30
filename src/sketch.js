@@ -51,7 +51,8 @@ const DEFAULT_PARAMS = Object.freeze({
   // Pillards (niveaux 4 et 5, voir Raider et Levels.LIST : hazards.raiders)
   raiderDetect: 300,   // X : un chameau à moins de X px d'un pillard au repos → chasse
   raiderFleeDist: 170, // Y : le guide à moins de Y px → le pillard fuit
-  cryRadius: 1000,     // portée du cri sur les pillards, autour du guide (px) : couvre une file de 14
+  cryRadius: 650,      // portée du cri sur les pillards, autour du guide (px) : la queue d'une
+                       // longue file est hors de portée, il faut y penser
   raiderFleeTime: 2,   // durée de la fuite (s)
   raiderWalk: 1.3,     // vitesse quand il rôde
   raiderSpeed: 3.7,    // vitesse de chasse (chameaux : 3,2)

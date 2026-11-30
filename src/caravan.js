@@ -16,7 +16,9 @@
 //   (réglé par le niveau ; −1 = jamais).
 // Piste : le guide laisse une piste (Trail). La place du chameau de rang i est
 //   le point de piste à (i + 1) × followDist derrière le guide.
-// Pillards : remove() retire un chameau volé ; raiders sert à l'evade des chameaux.
+// Pillards : remove() retire un chameau volé de la caravane et le met dans
+//   captives (il suit le pillard en longe) ; release() le fait disparaître au
+//   camp. raiders sert à l'evade des chameaux.
 // Allure : pace() indique au guide de ralentir quand un chameau prend du retard ;
 //   guideMaxSpeed() en tire la vitesse du guide (assistance, ratio, sprint).
 // =============================================================================
@@ -34,6 +36,7 @@ class Caravan {
     this.camels = [];
     this.raiders = [];         // pillards du niveau (les chameaux les évitent), fixé par Game
     this.stolen = 0;           // chameaux volés par les pillards
+    this.captives = [];        // chameaux volés, encore en route vers le camp
     this._slot = createVector();
     this.maxLag = 0;           // retard max d'un chameau en file sur sa place (px)
     this.trail = new Trail(Caravan.TRAIL_CAPACITY, params.trailStep);
@@ -85,6 +88,13 @@ class Caravan {
       else this.herd.push(camel);
     }
     for (const camel of this.camels) camel.applyBehaviors(this, params, world, obstacles);
+    for (const camel of this.captives) camel.applyBehaviors(this, params, world, obstacles);
+    for (const camel of this.captives) {
+      const k = world.dragAt ? world.dragAt(camel.pos, params) : 0;
+      if (k > 0) camel.applyForce(camel.friction(k));
+      camel.collide(obstacles);
+      camel.update();
+    }
     for (const camel of this.camels) {
       // Sable mou, dunes : frottement opposé à la vitesse
       const k = world.dragAt ? world.dragAt(camel.pos, params) : 0;
@@ -161,7 +171,7 @@ class Caravan {
 
   // Un pillard a volé ce chameau : il quitte la partie (file, perdus, troupeau).
   // Si c'était un chameau de la file, celle-ci se reconnecte comme à une rupture.
-  remove(camel, params) {
+  remove(camel, params, raider) {
     const i = this.members.indexOf(camel);
     if (i >= 0) {
       this.members.splice(i, 1);
@@ -173,6 +183,16 @@ class Caravan {
       if (j >= 0) list.splice(j, 1);
     }
     this.stolen++;
+    // Il suit désormais le pillard (leader following) jusqu'au camp
+    camel.state = 'volé';
+    camel.leader = raider;
+    this.captives.push(camel);
+  }
+
+  // Le chameau volé est arrivé au camp : il disparaît
+  release(camel) {
+    const i = this.captives.indexOf(camel);
+    if (i >= 0) this.captives.splice(i, 1);
   }
 
   // Le cri du guide : retourne le nombre de chameaux appelés
@@ -187,11 +207,14 @@ class Caravan {
 
   show() {
     for (const camel of this.camels) camel.showRope();
+    for (const camel of this.captives) camel.showRope();
     for (const camel of this.camels) camel.show();
+    for (const camel of this.captives) camel.show();
   }
 
   showDebug(params) {
     this.trail.showDebug();
     for (const camel of this.camels) camel.showDebug(params);
+    for (const camel of this.captives) camel.showDebug(params);
   }
 }

@@ -9,7 +9,8 @@
 //              un perdu proche, sinon le dernier de la file. Abandon s'il
 //              s'éloigne trop du camp (raiderLeash) ou au bout de CHASE_MAX.
 //              Au contact : le chameau est volé (retiré de la partie) → 'vol'.
-//   'vol'    : rentre au camp avec son butin (arrive), puis 'rôde'.
+//   'vol'    : rentre au camp (arrive) ; le chameau volé le suit en longe
+//              (leader following, voir Camel 'volé') et disparaît au camp.
 //   'fuite'  : le guide est à moins de raiderFleeDist px, ou il a crié dans
 //              cryRadius → evade du guide pendant raiderFleeTime s, puis 'retour'.
 //   'retour' : rentre au camp bredouille (arrive), puis 'rôde'.
@@ -37,7 +38,8 @@ class Raider extends Vehicle {
     this.rest = Raider.REST_FRAMES;    // repos restant (pas de chasse)
     this.fleeFrames = 0;
     this.target = null;                // chameau poursuivi
-    this.loot = false;                 // porte un chameau volé
+    this.loot = false;                 // emmène un chameau volé
+    this.captive = null;               // ce chameau (il suit en longe)
     this.stolen = null;                // chameau volé à cette frame (lu par Game)
     this.stride = random(TWO_PI);
     this._fCamp = createVector();
@@ -125,8 +127,9 @@ class Raider extends Vehicle {
         this.applyForce(this.pursue(this.target, Raider.PREDICT_MAX, this._fGo));
         const contact = this.r + this.target.r + Raider.CONTACT;
         if (Vehicle.distSq(this.pos, this.target.pos) < contact * contact) {
-          caravan.remove(this.target, params);
+          caravan.remove(this.target, params, this);
           this.stolen = this.target;
+          this.captive = this.target;
           this.target = null;
           this.loot = true;
           this._setState('vol');
@@ -138,6 +141,10 @@ class Raider extends Vehicle {
         this.maxSpeed = params.raiderSpeed * 0.8;
         this.applyForce(this.arrive(this.camp, 100, this._fGo));
         if (homeSq < Raider.HOME_REACH * Raider.HOME_REACH || this.timer > Raider.HOME_MAX) {
+          // Arrivé au camp : le chameau volé disparaît
+          if (this.captive) caravan.release(this.captive);
+          this.captive = null;
+          this.loot = false;
           this.rest = Raider.REST_FRAMES;
           this._setState('rôde');
         }
@@ -342,17 +349,12 @@ class Raider extends Vehicle {
     line(3.5, 3, -5, 3.5);
     pop();
 
-    // Butin : un chameau volé (icône) au-dessus du pillard qui rentre
-    if (this.loot && (this.state === 'vol' || this.state === 'fuite')) {
-      push();
-      noStroke();
-      fill(150, 30, 20);
-      textAlign(CENTER, CENTER);
-      textSize(12);
-      textStyle(BOLD);
-      text('butin', this.pos.x, this.pos.y - 26);
-      pop();
-    }
+  }
+
+  // Point d'attache de la longe du chameau volé : la croupe du cheval
+  ropeAnchor(out) {
+    const h = this.heading;
+    return out.set(this.pos.x - Math.cos(h) * 17, this.pos.y - Math.sin(h) * 17);
   }
 
   // Burnous du cavalier vu de dessus (épaules sur l'axe y)
