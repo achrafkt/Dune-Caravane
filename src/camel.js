@@ -16,7 +16,8 @@
 //              2. 'piste' : path following le long de la piste (projection
 //                 locale, voir Trail.projectLocal) jusqu'à la place en queue.
 //              Ça évite le chameau qui fonce vers la piste à travers un mur.
-// Dans tous les états : separate (entre chameaux) et avoid (rochers), puis la
+// Dans tous les états : evade du pillard le plus proche (niveaux 4 et 5),
+// separate (entre chameaux) et avoid (rochers), puis la
 // contrainte de non-pénétration (Vehicle.collide), appelée par Caravan.
 // Les changements d'état sont gérés par Caravan.
 // =============================================================================
@@ -116,6 +117,15 @@ class Camel extends Vehicle {
     }
     this.applyForce(avoid.mult(params.wAvoid));
     this.applyForce(sep.mult(params.wSep));
+
+    // Pillards : evade du plus proche s'il est à moins de camelEvadeDist px
+    let raider = null;
+    let bestSq = params.camelEvadeDist * params.camelEvadeDist;
+    for (const r of caravan.raiders) {
+      const dSq = Vehicle.distSq(this.pos, r.pos);
+      if (dSq < bestSq) { raider = r; bestSq = dSq; }
+    }
+    if (raider) this.applyForce(this.evade(raider, Infinity, 20).mult(params.wEvadeRaider));
   }
 
   // Petit troupeau des perdus : cohesion + align entre perdus, un peu de wander

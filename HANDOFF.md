@@ -589,3 +589,91 @@ Niveaux (`levels.js`) :
 4. Traverser du sable mou : la file s'étire. Traverser une dune avec le guide : les chameaux suivent,
    lentement.
 5. Crier deux fois de suite : « Le guide reprend son souffle… ».
+
+## 2026-11-30 — Pillards (niveaux 4 et 5) + tutoriel une seule fois
+
+### Fait
+- **`Vehicle.pursue(target, maxPredict)` et `Vehicle.evade(target, radius, maxPredict)`** :
+  seek / flee vers la position anticipée `pos + vel × T`, avec T = distance / maxSpeed, borné.
+  Le point anticipé est gardé dans `this.predicted` (affiché en debug).
+- **`Raider`** (`raider.js`) : un cavalier sur un cheval bai, au litham indigo et armé d'une lance,
+  dessiné dans le style du guide. C'est un `Vehicle` : forces seulement, puis avoid + frottement du
+  sable mou + collide.
+  - **rôde** : wander lent ; arrive vers le camp s'il en sort (`campRadius`). Après 3 s de repos, si un
+    chameau passe à moins de `raiderDetect` (X), il passe en chasse.
+  - **chasse** : pursue du chameau le plus vulnérable, c'est-à-dire le perdu le plus proche (à
+    1,5 × X), sinon le dernier de la file. Il change de cible toutes les ½ s. Il abandonne à plus de
+    `raiderLeash` du camp ou au bout de 15 s.
+  - **vol** : au contact, `Caravan.remove()` retire le chameau (de la file, des perdus et du
+    troupeau ; la file se reconnecte avec un délai de grâce), puis il rentre au camp en arrive, avec
+    son « butin ».
+  - **fuite** : le guide à moins de `raiderFleeDist` (Y), ou un cri à moins de `cryRadius` du guide,
+    déclenche un evade du guide pendant `raiderFleeTime` (2 s). Il rentre ensuite au camp, puis rôde.
+  - **Camps** : `Raider.campSites()` les place de façon déterministe le long de l'itinéraire vérifié
+    (`desert.validPath`), entre 30 % et 80 % du trajet, sur le côté (180 à 380 px), en alternant les
+    côtés. Chaque camp est sur un endroit libre qui voit l'itinéraire, à plus de 600 px du départ et
+    de B. La génération de la carte n'a pas changé.
+  - Dessin du camp : tente noire, haubans, feu qui vacille.
+- **Chameaux** : evade du pillard le plus proche à moins de `camelEvadeDist`.
+- **`Levels`** : `hazards: { raiders: 2 }` au niveau 4 et `{ raiders: 3 }` au niveau 5. La carte du
+  niveau affiche « N pillards à cheval ».
+- **`Game`** : camps calculés au chargement du niveau, pillards recréés à chaque partie. Un vol
+  affiche « Un pillard a volé un chameau ! ». Le cri ajoute « Le pillard détale ! ».
+  - HUD : « Volés : n » (le cadre s'élargit) ; mini-carte : camps (carrés) et pillards (points rouges).
+  - Écran de fin : nombre de chameaux volés. Score et étoiles inchangés (seuls les chameaux en file
+    comptent).
+- **Debug (`D`)** :
+  - par pillard : état (avec repos ou secondes de fuite), rayon de détection (plus marqué quand il
+    peut chasser), rayon de peur Y, zone du camp, cible, point anticipé, wander ;
+  - autour du guide : portée du cri.
+- **`AutoPilot`** : il crie aussi (cri prêt) dès qu'un pillard en chasse est à moins de
+  0,9 × `cryRadius`.
+- **Correctif du tutoriel** : `Tutorial.wasSeen()` et `markSeen()` utilisent localStorage
+  (`duneCaravan.tutorialSeen.v1`), avec try/catch et un repli en mémoire pour la session. Il ne
+  s'affiche qu'à la toute première partie du niveau 1 (R compris).
+
+### Paramètres (`DEFAULT_PARAMS`)
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `raiderDetect` (X) | 300 px | chameau proche → chasse |
+| `raiderFleeDist` (Y) | 170 px | guide proche → fuite |
+| `cryRadius` | 1000 px | portée du cri sur les pillards (une file de 14 mesure environ 950 px) |
+| `raiderFleeTime` | 2 s | durée de la fuite |
+| `raiderWalk` / `raiderSpeed` / `raiderFleeSpeed` | 1.3 / 3.7 / 4.4 | allures (chameaux : 3.2) |
+| `raiderForce` | 0.22 | maxForce du cheval |
+| `campRadius` / `raiderLeash` | 140 / 1100 px | zone du camp, abandon de la chasse |
+| `camelEvadeDist` / `wEvadeRaider` | 130 px / 1.2 | evade des chameaux |
+| `Raider.REST_FRAMES` / `CHASE_MAX` | 180 / 900 frames | repos au camp, chasse maximale |
+
+### Mesures (Chrome sans interface, vraies cartes, pilote automatique)
+- Avec `cryRadius` à 800 : tout gagné, mais 1 à 2 chameaux volés par partie aux niveaux 4 et 5. Les
+  vols avaient lieu en queue de file, à 750–910 px du guide, donc hors de portée du cri. D'où les
+  1000 px.
+- Avec `cryRadius` à 1000 : **9 parties sur 9 gagnées** (niveaux 1 à 3 une fois, niveaux 4 et 5 trois
+  fois chacun), 0 rupture.
+  - Niveaux 1 à 3 inchangés : 24 / 37 / 30 s.
+  - Niveau 4 : 39 s, 12/12 chameaux (3 fois).
+  - Niveau 5 : 57–59 s, 14/14, 14/14 et 13/14 (un vol sur trois parties).
+  - Entre 2 et 6 chasses et autant de cris par partie.
+- Captures : pillard en chasse (avec et sans debug), camp, écran des niveaux.
+
+### Limites
+- Le cri, à 1000 px, est très efficace : un joueur attentif ne perd presque rien. Pour durcir,
+  baisser `cryRadius`, ou laisser le pillard rechasser pendant son retour.
+- Un pillard ne contourne pas les dunes (le frottement le ralentit) et peut se coincer derrière un
+  mur pendant une chasse. Les limites de 15 s de chasse et de 20 s de retour l'en sortent.
+- Le chameau volé disparaît sans animation (seule l'étiquette « butin » au-dessus du pillard le
+  signale).
+- Pas de soif ni de tempête (hors du périmètre de cette session).
+
+### Tester
+1. Niveau 4 (`D` sur l'écran des niveaux pour l'ouvrir) : un camp est visible près de l'itinéraire.
+   Passer à côté : le pillard chasse le dernier chameau. Crier : il détale (2 s), puis rentre.
+2. S'approcher d'un pillard avec le guide : il fuit.
+3. Laisser faire : le chameau est volé, « Volés : 1 » s'affiche et le pillard rentre avec son butin.
+4. `D` en jeu : état, détection, cible, point anticipé, portée du cri.
+5. Niveau 1 : le tutoriel apparaît la première fois, plus ensuite (même après R ou en rechargeant
+   la page).
+
+### Suite
+- Soif et oasis (seek), tempête de sable (force de vent), sons, passe UI.

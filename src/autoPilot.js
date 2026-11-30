@@ -20,7 +20,9 @@
 //     passage étroit) : attendre n'aide pas, avancer la dégage. Il marche alors
 //     au moins HOLD_COOLDOWN frames avant de pouvoir s'arrêter de nouveau ;
 //   • s'il y a des chameaux perdus, il crie toutes les CRY_EVERY frames et
-//     reste sur place pour les attendre (au plus WAIT_MAX frames d'affilée).
+//     reste sur place pour les attendre (au plus WAIT_MAX frames d'affilée) ;
+//   • pillards : dès qu'un pillard chasse à portée du cri (RAIDER_CRY × cryRadius
+//     autour du guide), il crie (le pillard détale), sans attendre de perdus.
 // =============================================================================
 
 class AutoPilot {
@@ -36,6 +38,7 @@ class AutoPilot {
   static LAG_GO = 30;         // retard (px) sous lequel on repart
   static HOLD_MAX = 180;      // arrêt le plus long pour laisser la file se reformer (frames)
   static HOLD_COOLDOWN = 300; // marche minimale après un arrêt trop long (frames)
+  static RAIDER_CRY = 0.9;    // fraction de la portée du cri où un pillard qui chasse déclenche le cri
 
   constructor(desert) {
     this.desert = desert;
@@ -86,12 +89,18 @@ class AutoPilot {
   }
 
   // Met à jour this.target pour cette frame ; retourne vrai s'il faut crier
-  update(guide, caravan, params) {
+  update(guide, caravan, params, raiders = []) {
     let cry = false;
     let lostWandering = false;
     for (const c of caravan.lost) if (c.state === 'perdu') lostWandering = true;
+    // Un pillard qui chasse à portée du cri ?
+    let threat = false;
+    const rr = params.cryRadius * AutoPilot.RAIDER_CRY;
+    for (const r of raiders) {
+      if (r.state === 'chasse' && Vehicle.distSq(r.pos, guide.pos) < rr * rr) threat = true;
+    }
     if (this.cryCooldown > 0) this.cryCooldown--;
-    if (lostWandering && this.cryCooldown === 0) {
+    if ((lostWandering || threat) && this.cryCooldown === 0) {
       cry = true;
       this.cryCooldown = AutoPilot.CRY_EVERY;
     }

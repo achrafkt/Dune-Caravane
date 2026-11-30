@@ -7,6 +7,7 @@
 //   2. « Clic = cri »       → validée au premier cri
 //   3. « Maj = sprint »     → validée après ½ s de sprint
 // Une bulle passe aussi toute seule au bout de MAX_FRAMES.
+// Il n'apparaît qu'à la toute première partie (wasSeen / markSeen).
 // =============================================================================
 
 class Tutorial {
@@ -17,6 +18,28 @@ class Tutorial {
   ];
   static MAX_FRAMES = 480;   // 8 s au plus par bulle
   static MOVE_DIST = 160;    // distance à parcourir pour valider la 1re bulle (px)
+  static STORAGE_KEY = 'duneCaravan.tutorialSeen.v1';
+  static _seen = false;      // repli si localStorage est indisponible (vaut pour la session)
+
+  // Le tutoriel ne s'affiche qu'à la toute première partie (mémorisé dans
+  // localStorage ; lecture et écriture protégées : le jeu marche sans)
+  static wasSeen() {
+    if (Tutorial._seen) return true;
+    try {
+      return localStorage.getItem(Tutorial.STORAGE_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static markSeen() {
+    Tutorial._seen = true;
+    try {
+      localStorage.setItem(Tutorial.STORAGE_KEY, '1');
+    } catch (e) {
+      // Stockage indisponible : il ne reviendra pas pendant cette session
+    }
+  }
 
   constructor(guide) {
     this.step = 0;

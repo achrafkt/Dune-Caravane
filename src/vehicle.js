@@ -48,7 +48,11 @@ class Vehicle {
     this._avg = createVector();
     this._fCollide = createVector();
     this._fFriction = createVector();
+    this._fPursue = createVector();
+    this._fEvade = createVector();
     this._next = createVector();
+    // Point anticipé par le dernier pursue / evade (gardé pour le debug)
+    this.predicted = createVector(x, y);
 
     // --- Évitement d'obstacles (gardés pour l'affichage debug) ---
     this.avoiding = null;  // obstacle évité à cette frame (ou null)
@@ -117,6 +121,27 @@ class Vehicle {
     }
     d.setMag(speed);
     return this._steer(d, out);
+  }
+
+  // Position future de `target` (un Vehicle) écrite dans this.predicted :
+  // pos + vel × T, avec T = distance / maxSpeed (temps pour l'atteindre),
+  // borné à maxPredict frames (sinon, de loin, on viserait n'importe où).
+  _predict(target, maxPredict) {
+    const d = Math.sqrt(Vehicle.distSq(this.pos, target.pos));
+    const T = Math.min(maxPredict, d / Math.max(this.maxSpeed, 0.01));
+    return this.predicted.set(target.pos.x + target.vel.x * T, target.pos.y + target.vel.y * T);
+  }
+
+  // Pursue : seek vers la position anticipée de la cible
+  pursue(target, maxPredict = 60, out = this._fPursue) {
+    return this.seek(this._predict(target, maxPredict), out);
+  }
+
+  // Evade : flee de la position anticipée de la cible ; ignorée si la cible
+  // (sa position actuelle) est au-delà de `radius`
+  evade(target, radius = Infinity, maxPredict = 60, out = this._fEvade) {
+    if (Vehicle.distSq(this.pos, target.pos) > radius * radius) return out.set(0, 0);
+    return this.flee(this._predict(target, maxPredict), Infinity, out);
   }
 
   // Wander : seek vers un point qui se balade sur un cercle projeté devant

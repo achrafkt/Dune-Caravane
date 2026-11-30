@@ -48,6 +48,19 @@ const DEFAULT_PARAMS = Object.freeze({
   wCohesion: 0.8,
   wAlign: 0.6,
   wWanderLost: 0.6,
+  // Pillards (niveaux 4 et 5, voir Raider et Levels.LIST : hazards.raiders)
+  raiderDetect: 300,   // X : un chameau à moins de X px d'un pillard au repos → chasse
+  raiderFleeDist: 170, // Y : le guide à moins de Y px → le pillard fuit
+  cryRadius: 1000,     // portée du cri sur les pillards, autour du guide (px) : couvre une file de 14
+  raiderFleeTime: 2,   // durée de la fuite (s)
+  raiderWalk: 1.3,     // vitesse quand il rôde
+  raiderSpeed: 3.7,    // vitesse de chasse (chameaux : 3,2)
+  raiderFleeSpeed: 4.4,// vitesse de fuite
+  raiderForce: 0.22,   // maxForce du cheval
+  campRadius: 140,     // rayon de la zone où il rôde autour du camp (px)
+  raiderLeash: 1100,   // au-delà de cette distance du camp, il abandonne la chasse (px)
+  camelEvadeDist: 130, // un chameau fait evade d'un pillard à moins de … px
+  wEvadeRaider: 1.2,   // poids de cet evade
   autoReturn: 6,       // s avant qu'un perdu revienne seul (−1 : jamais) — imposé par le niveau
   // Guide coincé : ne se rapproche plus de la souris alors qu'elle est loin → un peu de wander
   stuckProgress: 20,   // progrès minimal vers la cible par période de mesure (px)

@@ -17,7 +17,9 @@
 // Caravan.guideMaxSpeed). Maj maintenu = sprint (+30 %, sans attendre la file).
 // Le cri a un délai de récupération (params.cryCooldown). Les niveaux se
 // débloquent avec les étoiles (Levels.unlockStars) ; en debug, tout est ouvert.
-// Niveau 1 : bulles d'aide (Tutorial).
+// Niveau 1 : bulles d'aide (Tutorial), à la toute première partie seulement.
+// Niveaux 4 et 5 : pillards (Raider), un par camp ; le cri les fait fuir s'ils
+// sont à moins de params.cryRadius du guide. Un chameau volé est perdu pour de bon.
 // Le meilleur score (et les étoiles) de chaque niveau est gardé dans
 // localStorage (lecture et écriture protégées : le jeu marche sans).
 //
@@ -57,6 +59,8 @@ class Game {
     this.sprinting = false;       // Maj maintenu pendant la partie
     this.autopilot = null;        // pilote de la démo (écran titre)
     this.tutorial = null;         // bulles d'aide (niveau 1)
+    this.camps = [];              // camps des pillards (fixés par la carte)
+    this.raiders = [];            // pillards de la partie
     this.lockMessage = '';        // « il faut N étoiles » (écran des niveaux)
     this.lockFrame = -1000;
     this.best = Game.loadBest();
@@ -139,6 +143,8 @@ class Game {
     for (const key in this.ui.overrides) this.ui.setValue(key, this.ui.overrides[key]);
     if (this.desert) this.desert.dispose();
     this.desert = new DesertMap(this.level, this.params.followDist);
+    const nRaiders = this.level.hazards ? this.level.hazards.raiders || 0 : 0;
+    this.camps = Raider.campSites(this.desert, nRaiders);
     this.resetRun();
   }
 
@@ -146,6 +152,8 @@ class Game {
   resetRun() {
     this.guide = new Guide(this.desert.start.x, this.desert.start.y);
     this.caravan = new Caravan(this.guide, this.level.camels, this.params);
+    this.raiders = this.camps.map((c, i) => new Raider(c.x, c.y, i + 1));
+    this.caravan.raiders = this.raiders;
     this.timeLeft = this.level.time;
     this.noCamelTime = 0;
     this.cryFrame = -1000;
@@ -159,7 +167,12 @@ class Game {
     if (i !== this.levelIndex || !this.desert) this.loadLevel(i);
     else this.resetRun();
     this.autopilot = null;
-    this.tutorial = i === 0 ? new Tutorial(this.guide) : null;
+    // Tutoriel : seulement à la toute première partie du niveau 1
+    this.tutorial = null;
+    if (i === 0 && !Tutorial.wasSeen()) {
+      this.tutorial = new Tutorial(this.guide);
+      Tutorial.markSeen();
+    }
     this.state = 'jeu';
   }
 
@@ -187,7 +200,8 @@ class Game {
       this.best[this.level.id] = { score: Math.max(prev.score, score), stars: Math.max(prev.stars, stars) };
       Game.saveBest(this.best);
     }
-    this.result = { win, reason, arrived, total, bonus, score, stars, best: Math.max(prev.score, score), newBest };
+    this.result = { win, reason, arrived, total, bonus, score, stars, best: Math.max(prev.score, score), newBest,
+      stolen: this.caravan.stolen };
     this.state = 'fin';
   }
 
@@ -207,6 +221,15 @@ class Game {
     this.guide.collide(obstacles);
     this.guide.update();
     this.caravan.update(p, this.desert, obstacles);
+    // Pillards : forces → sable mou → rochers → intégration ; un vol est annoncé
+    for (const r of this.raiders) r.applyBehaviors(this.caravan, this.guide, p, this.desert, obstacles);
+    for (const r of this.raiders) {
+      const k = this.desert.dragAt(r.pos, p);
+      if (k > 0) r.applyForce(r.friction(k));
+      r.collide(obstacles);
+      r.update();
+      if (r.stolen) this.say('Un pillard a volé un chameau !');
+    }
     this.camera.follow(this.guide.pos, this.desert);
     this.camera.update();
   }
@@ -214,7 +237,7 @@ class Game {
   // Démo : le pilote choisit la cible ; arrivée à B ou blocage → on recommence
   _updateDemo() {
     const ap = this.autopilot;
-    if (ap.update(this.guide, this.caravan, this.params)) this.cry();
+    if (ap.update(this.guide, this.caravan, this.params, this.raiders)) this.cry();
     this.guide.setTarget(ap.target.x, ap.target.y);
     this._stepWorld(false);
     if (ap.done || ap.stuck || this.desert.cityB.contains(this.guide.pos)) this.startDemo();
@@ -346,6 +369,13 @@ class Game {
     const n = this.caravan.call();
     if (n === 0) this.cryMessage = this.caravan.lost.length ? 'Ils arrivent déjà…' : 'Toute la caravane est là.';
     else this.cryMessage = n === 1 ? 'Hé ho ! 1 chameau revient.' : `Hé ho ! ${n} chameaux reviennent.`;
+    // Les pillards à portée du cri détalent
+    const rSq = this.params.cryRadius * this.params.cryRadius;
+    let scared = 0;
+    for (const r of this.raiders) {
+      if (Vehicle.distSq(r.pos, this.guide.pos) < rSq) { r.scare(this.params); scared++; }
+    }
+    if (scared > 0) this.cryMessage += scared === 1 ? ' Le pillard détale !' : ' Les pillards détalent !';
   }
 
   // ---------------------------------------------------------------------------
@@ -392,12 +422,25 @@ class Game {
     this.camera.apply();
     this.desert.show(this.camera);
     if (this.debug) this.desert.showDebug(this.camera);
+    for (const c of this.camps) Raider.showCamp(c);
     this.caravan.show();
+    for (const r of this.raiders) r.show();
     this.guide.show();
     this._drawCry();
     if (this.debug) {
       this.caravan.showDebug(this.params);
+      for (const r of this.raiders) r.showDebug(this.params);
       this.guide.showDebug();
+      if (this.raiders.length > 0) {
+        // Portée du cri sur les pillards
+        push();
+        noFill();
+        stroke(120, 40, 30, 90);
+        drawingContext.setLineDash([10, 8]);
+        circle(this.guide.pos.x, this.guide.pos.y, this.params.cryRadius * 2);
+        drawingContext.setLineDash([]);
+        pop();
+      }
     }
     pop();
     image(this.vignette, 0, 0, width, height);
@@ -456,6 +499,11 @@ class Game {
       else fill(240, 240, 235);
       circle(x0 + camel.pos.x * s, y0 + camel.pos.y * s, 4);
     }
+    // Pillards (rouge) et leurs camps
+    fill(150, 30, 20);
+    for (const c of this.camps) rect(x0 + c.x * s - 3, y0 + c.y * s - 3, 6, 6);
+    fill(220, 50, 40);
+    for (const r of this.raiders) circle(x0 + r.pos.x * s, y0 + r.pos.y * s, 5);
     fill(38, 52, 110);
     circle(x0 + this.guide.pos.x * s, y0 + this.guide.pos.y * s, 6);
     pop();
@@ -467,7 +515,8 @@ class Game {
     // Niveau et chameaux (haut gauche)
     noStroke();
     fill(59, 42, 26, 210);
-    rect(10, 10, 290, this.debug ? 64 : 48, 6);
+    const hudW = this.raiders.length > 0 ? 340 : 290;
+    rect(10, 10, hudW, this.debug ? 64 : 48, 6);
     fill(243, 230, 204);
     textAlign(LEFT, CENTER);
     textSize(13);
@@ -475,14 +524,15 @@ class Game {
     text(`Niveau ${this.level.id} · ${this.level.name}`, 20, 24);
     textStyle(NORMAL);
     textSize(14);
-    text(`En file : ${inFile} / ${this.level.camels}     Perdus : ${this.caravan.lost.length}`, 20, 44);
+    const stolen = this.raiders.length > 0 ? ` · Volés : ${this.caravan.stolen}` : '';
+    text(`En file : ${inFile} / ${this.level.camels} · Perdus : ${this.caravan.lost.length}${stolen}`, 20, 44);
     // Cri : prêt, ou secondes avant le prochain
     const wait = this.cryWait();
     textAlign(RIGHT, CENTER);
     textSize(12);
     if (wait > 0) fill(200, 170, 130);
     else fill(150, 210, 120);
-    text(wait > 0 ? `Cri : ${Math.ceil(wait / 60)} s` : 'Cri prêt', 290, 44);
+    text(wait > 0 ? `Cri : ${Math.ceil(wait / 60)} s` : 'Cri prêt', hudW, 44);
     textAlign(LEFT, CENTER);
     textSize(14);
     fill(243, 230, 204);
@@ -608,7 +658,7 @@ class Game {
     const n = Levels.count;
     const gap = 16;
     const cw = Math.min(190, (width - 40 - gap * (n - 1)) / n);
-    const ch = 222;
+    const ch = 240;
     const x0 = (width - (cw * n + gap * (n - 1))) / 2;
     const y0 = Math.max(100, height / 2 - ch / 2);
     for (let i = 0; i < n; i++) {
@@ -674,11 +724,18 @@ class Game {
       text(`${lv.walls} murs · ${lv.canyons + lv.forks} canyons · ${lv.deadEnds} impasses`, cx, c.y + 117);
       text(`Aide du guide : ${Math.round(lv.assistGuide * 100)} %`, cx, c.y + 134);
       text(lv.autoReturn >= 0 ? `Perdus : retour seul en ${lv.autoReturn} s` : 'Perdus : jamais seuls', cx, c.y + 151);
+      const nr = lv.hazards ? lv.hazards.raiders || 0 : 0;
+      if (nr > 0) {
+        fill(240, 140, 100);
+        textStyle(BOLD);
+        text(`${nr} pillards à cheval`, cx, c.y + 169);
+        textStyle(NORMAL);
+      }
       const best = this.best[lv.id];
-      this._drawStars(best ? best.stars : 0, cx, c.y + 176, 22);
+      this._drawStars(best ? best.stars : 0, cx, c.y + 194, 22);
       fill(243, 230, 204);
       textSize(12);
-      text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, c.y + 204);
+      text(best ? `Record : ${best.score}` : 'Pas encore joué', cx, c.y + 222);
     }
     fill(243, 230, 204);
     textSize(13);
@@ -719,7 +776,10 @@ class Game {
     fill(243, 230, 204);
     textStyle(NORMAL);
     textSize(15);
-    text(r.reason, width / 2, y + 85);
+    let reason = r.reason;
+    if (r.stolen > 0) reason += `
+${r.stolen === 1 ? '1 chameau volé' : r.stolen + ' chameaux volés'} par les pillards.`;
+    text(reason, width / 2, y + 85);
     let yy = y + 125;
     if (r.win) {
       textSize(14);

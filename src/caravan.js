@@ -16,6 +16,7 @@
 //   (réglé par le niveau ; −1 = jamais).
 // Piste : le guide laisse une piste (Trail). La place du chameau de rang i est
 //   le point de piste à (i + 1) × followDist derrière le guide.
+// Pillards : remove() retire un chameau volé ; raiders sert à l'evade des chameaux.
 // Allure : pace() indique au guide de ralentir quand un chameau prend du retard ;
 //   guideMaxSpeed() en tire la vitesse du guide (assistance, ratio, sprint).
 // =============================================================================
@@ -31,6 +32,8 @@ class Caravan {
     this.herd = [];
     this.callWindow = 0;       // frames pendant lesquelles le dernier cri porte encore
     this.camels = [];
+    this.raiders = [];         // pillards du niveau (les chameaux les évitent), fixé par Game
+    this.stolen = 0;           // chameaux volés par les pillards
     this._slot = createVector();
     this.maxLag = 0;           // retard max d'un chameau en file sur sa place (px)
     this.trail = new Trail(Caravan.TRAIL_CAPACITY, params.trailStep);
@@ -154,6 +157,22 @@ class Caravan {
         this.members.push(camel);
       }
     }
+  }
+
+  // Un pillard a volé ce chameau : il quitte la partie (file, perdus, troupeau).
+  // Si c'était un chameau de la file, celle-ci se reconnecte comme à une rupture.
+  remove(camel, params) {
+    const i = this.members.indexOf(camel);
+    if (i >= 0) {
+      this.members.splice(i, 1);
+      this.relink();
+      if (i < this.members.length) this.members[i].grace = params.graceFrames;
+    }
+    for (const list of [this.lost, this.herd, this.camels]) {
+      const j = list.indexOf(camel);
+      if (j >= 0) list.splice(j, 1);
+    }
+    this.stolen++;
   }
 
   // Le cri du guide : retourne le nombre de chameaux appelés

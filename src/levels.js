@@ -27,8 +27,8 @@
 //   dunes           dunes (obstacles mous : contournées par les chameaux)
 // Progression
 //   unlockStars     étoiles totales requises pour débloquer le niveau
-//   hazards         dangers des niveaux 6 et plus, ignorés tant qu'ils ne sont pas
-//                   gérés, par exemple { thirst, oases, raiders, storm }
+//   hazards         dangers : null, ou { raiders: n } = n pillards à cheval, chacun
+//                   avec son camp près de l'itinéraire (niveaux 4 et 5, voir Raider)
 // =============================================================================
 
 class Levels {
@@ -48,11 +48,11 @@ class Levels {
     { id: 4, name: 'Le grand erg', seed: 4404,
       camels: 12, time: 150, breakDist: 160, assistGuide: 0.25, guideSpeedRatio: 1.06, autoReturn: 28,
       mapW: 4000, mapH: 2500, walls: 4, canyons: 2, forks: 1, deadEnds: 3, clusters: 65, softSand: 8, dunes: 8,
-      unlockStars: 7, hazards: null },
+      unlockStars: 7, hazards: { raiders: 2 } },
     { id: 5, name: 'La route des caravaniers', seed: 5505,
       camels: 14, time: 160, breakDist: 150, assistGuide: 0.00, guideSpeedRatio: 1.10, autoReturn: -1,
       mapW: 4400, mapH: 2600, walls: 5, canyons: 2, forks: 2, deadEnds: 4, clusters: 80, softSand: 10, dunes: 10,
-      unlockStars: 10, hazards: null },
+      unlockStars: 10, hazards: { raiders: 3 } },
   ];
 
   static get count() {

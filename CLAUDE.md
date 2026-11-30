@@ -61,7 +61,8 @@ Projet d'examen (Master IA, cours de steering behaviors). Hébergé sur **GitHub
 - `P` / `Échap` : pause · `R` : recommencer le niveau · `M` (pause, fin) : choix du niveau
 - Écran des niveaux : clic, `1`–`5`, ou `←` `→` puis `Entrée`
 - `D` : debug (ouvre aussi tous les niveaux) · `H` : masquer le panneau
-- Le cri a un délai de récupération de 4 s (`cryCooldown`)
+- Le cri a un délai de récupération de 4 s (`cryCooldown`) ; il fait aussi fuir les pillards
+  à moins de `cryRadius` (1000 px) du guide
 
 ## Vision (feuille de route)
 
@@ -71,10 +72,11 @@ villes A et B, boussole, états du jeu, chrono, score et étoiles.
 Étape B faite : ligne de vue, troupeau des perdus (cohesion + align), retour autonome.
 Étape C faite : canyons, fourches, culs-de-sac, sable mou (frottement), dunes (obstacles
 mous), vérification BFS (NavGrid), 5 niveaux à débloquer, tutoriel du niveau 1.
+Pillards faits (niveaux 4 et 5, `Raider`) : rôde (wander + arrive au camp), chasse
+(pursue du plus vulnérable), vol, fuite (evade du guide) ; les chameaux font evade.
 Le pilote automatique (démo) doit gagner les 5 niveaux : à revérifier après tout
 changement de génération ou de comportement, dans le navigateur (vrai bruit de Perlin).
-À venir (niveaux 6+) : soif et oasis (seek), pillards (wander → pursue → flee),
-tempête de sable (force de vent) ; puis sons, passe UI. Mode démo : `AutoPilot` (déjà
+À venir (niveaux 6+) : soif et oasis (seek), tempête de sable (force de vent) ; puis sons, passe UI. Mode démo : `AutoPilot` (déjà
 utilisé derrière l'écran titre).
 
 ## Tester
